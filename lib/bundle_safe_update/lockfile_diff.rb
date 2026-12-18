@@ -5,25 +5,80 @@ require 'bundler'
 module BundleSafeUpdate
   class LockfileDiff
     def initialize(old_content, new_content)
-      new_lockfile = parse(new_content)
-      @old_specs = rubygems_specs(parse(old_content))
-      @new_specs = rubygems_specs(new_lockfile)
-      @old_versions = @old_specs.to_h { |name, version, _platform| [name, version] }
-      @dependencies = dependency_graph(new_lockfile)
+      @old_lockfile_specs = all_specs(parse(old_content))
+      @new_lockfile_specs = all_specs(parse(new_content))
+      @old_specs = rubygems_specs(@old_lockfile_specs)
+      @new_specs = rubygems_specs(@new_lockfile_specs)
+      @old_versions = versions(@old_lockfile_specs)
+      @new_versions = versions(@new_lockfile_specs)
+      @dependencies = dependency_graph(@new_lockfile_specs)
     end
 
     def changed_gems
       added_specs.map do |name, version, platform|
         OutdatedChecker::OutdatedGem.new(
           name:,
-          current_version: @old_versions[name],
+          current_version: @old_versions[name]&.to_s,
           newest_version: version,
           platform:
         )
       end
     end
 
+    def changed_names
+      added_specs.map(&:first).uniq
+    end
+
+    def downgraded_names
+      @new_versions.select { |name, version| @old_versions[name] && version < @old_versions[name] }.keys
+    end
+
     def responsible_for(gem_names, candidates)
+      traced = candidates & traced_causes(gem_names)
+      return traced if traced.any?
+
+      reachable_candidates(gem_names, candidates)
+    end
+
+    private
+
+    def traced_causes(gem_names)
+      seen = Set.new
+      pending = gem_names.dup
+      until pending.empty?
+        name = pending.pop
+        pending.concat(forced_by(name)) if seen.add?(name)
+      end
+      seen.to_a
+    end
+
+    def forced_by(name)
+      required_by_new_specs(name) + outgrown_dependencies(name)
+    end
+
+    def required_by_new_specs(name)
+      old_version = @old_versions[name]
+      @new_lockfile_specs.select do |spec|
+        dependency = dependency_on(spec, name)
+        dependency && (old_version.nil? || !dependency.requirement.satisfied_by?(old_version))
+      end.map(&:name)
+    end
+
+    def outgrown_dependencies(name)
+      old_spec = @old_lockfile_specs.find { |spec| spec.name == name }
+      return [] unless old_spec
+
+      old_spec.dependencies.filter_map do |dependency|
+        new_version = @new_versions[dependency.name]
+        dependency.name if new_version && !dependency.requirement.satisfied_by?(new_version)
+      end
+    end
+
+    def dependency_on(spec, name)
+      spec.dependencies.find { |dependency| dependency.name == name }
+    end
+
+    def reachable_candidates(gem_names, candidates)
       direct = candidates.select { |candidate| reaches?(candidate, gem_names) }
       return direct if direct.any?
 
@@ -32,12 +87,6 @@ module BundleSafeUpdate
         parents.any? { |parent| reachable_from(parent, avoiding: gem_names).include?(candidate) }
       end
     end
-
-    def changed_names
-      added_specs.map(&:first).uniq
-    end
-
-    private
 
     def added_specs
       @new_specs - @old_specs
@@ -49,18 +98,21 @@ module BundleSafeUpdate
       Bundler::LockfileParser.new(content)
     end
 
-    def rubygems_specs(lockfile)
-      return [] unless lockfile
-
-      lockfile.specs
-              .select { |spec| spec.source.is_a?(Bundler::Source::Rubygems) }
-              .map { |spec| [spec.name, spec.version.to_s, spec.platform.to_s] }
+    def all_specs(lockfile)
+      lockfile ? lockfile.specs : []
     end
 
-    def dependency_graph(lockfile)
-      return {} unless lockfile
+    def rubygems_specs(specs)
+      specs.select { |spec| spec.source.is_a?(Bundler::Source::Rubygems) }
+           .map { |spec| [spec.name, spec.version.to_s, spec.platform.to_s] }
+    end
 
-      lockfile.specs.each_with_object(Hash.new { |h, k| h[k] = Set.new }) do |spec, graph|
+    def versions(specs)
+      specs.to_h { |spec| [spec.name, spec.version] }
+    end
+
+    def dependency_graph(specs)
+      specs.each_with_object(Hash.new { |h, k| h[k] = Set.new }) do |spec, graph|
         graph[spec.name].merge(spec.dependencies.map(&:name))
       end
     end

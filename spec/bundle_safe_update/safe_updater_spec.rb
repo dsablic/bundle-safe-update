@@ -294,8 +294,8 @@ RSpec.describe BundleSafeUpdate::SafeUpdater do
 
     it 'reports the gem once with every gem that needed it' do
       result = updater.update(%w[parallel rake rubocop], lock_only: false)
-      expect(result.blocked_dependencies.map { |b| [b.check_result.name, b.needed_by] })
-        .to eq([['prism', %w[rubocop parallel]]])
+      expect(result.blocked_dependencies.map { |b| [b.check_result.name, b.needed_by.sort] })
+        .to eq([['prism', %w[parallel rubocop]]])
       expect(result.updated).to eq(%w[rake])
       expect(File.read(lockfile_path)).to eq(rake_only)
     end

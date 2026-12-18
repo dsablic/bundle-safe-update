@@ -98,6 +98,14 @@ RSpec.describe BundleSafeUpdate::LockfileDiff do
     end
   end
 
+  describe '#downgraded_names' do
+    it 'lists gems whose version went down' do
+      old_lock = lockfile("    json (3.3.0)\n    rake (13.3.1)")
+      new_lock = lockfile("    json (3.2.0)\n    rake (13.4.2)")
+      expect(described_class.new(old_lock, new_lock).downgraded_names).to eq(['json'])
+    end
+  end
+
   describe '#responsible_for' do
     it 'blames candidates that depend on the gem transitively' do
       expect(diff.responsible_for(['prism'], %w[rubocop rake rdoc])).to eq(['rubocop'])
@@ -111,8 +119,27 @@ RSpec.describe BundleSafeUpdate::LockfileDiff do
       expect(diff.responsible_for(['prism'], %w[parallel rake])).to eq(['parallel'])
     end
 
-    it 'does not blame dependencies of a changed parent when a candidate needs the gem directly' do
-      expect(diff.responsible_for(['rubocop-ast'], %w[rubocop parallel])).to eq(['rubocop'])
+    it 'blames every requested gem on the chain of forced upgrades' do
+      expect(diff.responsible_for(['rubocop-ast'], %w[rubocop parallel])).to eq(%w[rubocop parallel])
+    end
+
+    it 'does not blame a gem that shares the dependency but did not force its upgrade' do
+      old_lock = lockfile(<<~SPECS.gsub(/^/, '    '))
+        rubocop (1.81.7)
+          rubocop-ast (>= 1.47)
+        rubocop-ast (1.48.0)
+        rubocop-rails (2.30.0)
+          rubocop (>= 1.72)
+      SPECS
+      new_lock = lockfile(<<~SPECS.gsub(/^/, '    '))
+        rubocop (1.93.0)
+          rubocop-ast (>= 1.54)
+        rubocop-ast (1.54.0)
+        rubocop-rails (2.34.0)
+          rubocop (>= 1.75)
+      SPECS
+      expect(described_class.new(old_lock, new_lock).responsible_for(['rubocop-ast'], %w[rubocop-rails rubocop]))
+        .to eq(['rubocop'])
     end
 
     it 'does not treat dependencies of the too-new gem as responsible' do
