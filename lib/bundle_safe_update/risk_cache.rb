@@ -11,9 +11,13 @@ module BundleSafeUpdate
 
     OwnerChange = Struct.new(:gem_name, :previous_owners, :current_owners, keyword_init: true)
 
-    def initialize(cache_path: nil)
+    def initialize(cache_path: nil, data: nil)
       @cache_path = cache_path || default_cache_path
-      @data = load_cache
+      @data = data || load_cache
+    end
+
+    def copy
+      RiskCache.new(cache_path: @cache_path, data: Marshal.load(Marshal.dump(@data)))
     end
 
     def owners_for(gem_name)

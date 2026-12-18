@@ -11,11 +11,11 @@ module BundleSafeUpdate
       end
 
       def build_updater(config, options)
-        risk = options[:risk] != false
+        baseline = options[:risk] == false ? nil : owner_baseline
         SafeUpdater.new(
           config:,
           runner: SafeUpdater.command_runner(out: options[:json] ? :err : :out),
-          checker_factory: ->(lockfile_path) { ChangeChecker.new(config:, lockfile_path:, risk:) }
+          checker_factory: ->(lockfile_path) { ChangeChecker.new(config:, lockfile_path:, risk_cache: baseline&.copy) }
         )
       end
 

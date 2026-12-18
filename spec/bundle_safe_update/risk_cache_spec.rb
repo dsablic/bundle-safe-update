@@ -8,6 +8,15 @@ RSpec.describe BundleSafeUpdate::RiskCache do
 
   after { FileUtils.rm_f(cache_path) }
 
+  describe '#copy' do
+    it 'keeps the owners it was copied with when the original changes' do
+      cache.update_owners('rails', %w[dhh])
+      copied = cache.copy
+      cache.update_owners('rails', %w[attacker])
+      expect(copied.owners_for('rails')).to eq(%w[dhh])
+    end
+  end
+
   describe '#owners_for' do
     context 'when gem not in cache' do
       it 'returns empty array' do

@@ -2,10 +2,10 @@
 
 module BundleSafeUpdate
   class ChangeChecker
-    def initialize(config:, lockfile_path:, risk: true, gem_checker: nil, risk_checker: nil)
+    def initialize(config:, lockfile_path:, risk_cache: nil, gem_checker: nil, risk_checker: nil)
       lockfile_parser = LockfileParser.new(lockfile_path:)
       @gem_checker = gem_checker || GemChecker.new(config:, max_threads: config.max_threads, lockfile_parser:)
-      @risk_checker = risk_checker || (risk && RiskChecker.new(config:, lockfile_parser:))
+      @risk_checker = risk_checker || (risk_cache && RiskChecker.new(config:, lockfile_parser:, cache: risk_cache))
     end
 
     def check_all(changed_gems)
@@ -18,10 +18,8 @@ module BundleSafeUpdate
 
     private
 
-    def risk_blocked_by_name(allowed)
-      blocked = @risk_checker.check_all(allowed).select(&:blocked)
-      @risk_checker.save_cache
-      blocked.to_h { |risk| [risk.gem_name, risk] }
+    def risk_blocked_by_name(candidates)
+      @risk_checker.check_all(candidates).select(&:blocked).to_h { |risk| [risk.gem_name, risk] }
     end
 
     def risk_result(result, risk)

@@ -482,6 +482,25 @@ RSpec.describe BundleSafeUpdate::CLI do
           end
         end
 
+        it 'checks the update against owners as they were before the initial risk check recorded new ones' do
+          owners = { 'owners' => { 'rails' => %w[dhh] } }
+          baseline = BundleSafeUpdate::RiskCache.new(cache_path: File::NULL, data: owners)
+          allow(BundleSafeUpdate::RiskCache).to receive(:new).and_call_original
+          allow(BundleSafeUpdate::RiskCache).to receive(:new).with(no_args).and_return(baseline)
+          allow(BundleSafeUpdate::RiskChecker).to receive(:new) do |cache:, **|
+            cache.update_owners('rails', %w[attacker])
+            risk_checker
+          end
+          factory = nil
+          allow(BundleSafeUpdate::SafeUpdater).to receive(:new) do |checker_factory:, **|
+            factory = checker_factory
+            safe_updater
+          end
+          allow(BundleSafeUpdate::ChangeChecker).to receive(:new) { |risk_cache:, **| risk_cache.owners_for('rails') }
+          capture_stdout { cli.run(['--update']) }
+          expect(factory.call('Gemfile.lock')).to eq(%w[dhh])
+        end
+
         it 'gives the reason for each blocked dependency in JSON' do
           dependency = BundleSafeUpdate::GemChecker::CheckResult.new(
             name: 'actionpack', version: '8.0.0', age_days: 400, allowed: false, reason: 'risk signal: low downloads'

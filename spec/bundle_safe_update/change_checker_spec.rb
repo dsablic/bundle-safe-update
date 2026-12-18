@@ -17,6 +17,9 @@ RSpec.describe BundleSafeUpdate::ChangeChecker do
       ),
       BundleSafeUpdate::GemChecker::CheckResult.new(
         name: 'rake', version: '13.4.2', current_version: '13.3.1', age_days: 2, allowed: false, reason: 'too new'
+      ),
+      BundleSafeUpdate::GemChecker::CheckResult.new(
+        name: 'gone', version: '1.0.0', current_version: '0.9.0', allowed: false, reason: 'version not found'
       )
     ]
   end
@@ -37,8 +40,7 @@ RSpec.describe BundleSafeUpdate::ChangeChecker do
   end
 
   def checker(risk: true)
-    described_class.new(config:, lockfile_path: 'Gemfile.lock', risk:, gem_checker:,
-                        risk_checker: risk ? risk_checker : nil)
+    described_class.new(config:, lockfile_path: 'Gemfile.lock', gem_checker:, risk_checker: risk ? risk_checker : nil)
   end
 
   it 'blocks a changed gem that a blocking risk signal flags, naming only the blocking signals' do
@@ -49,6 +51,11 @@ RSpec.describe BundleSafeUpdate::ChangeChecker do
   it 'only runs risk signals on gems that passed the age check' do
     checker.check_all(changed)
     expect(risk_checker).to have_received(:check_all).with([age_results.first])
+  end
+
+  it 'does not save the owner cache' do
+    checker.check_all(changed)
+    expect(risk_checker).not_to have_received(:save_cache)
   end
 
   it 'leaves the age check results untouched' do

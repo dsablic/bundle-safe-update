@@ -95,11 +95,15 @@ module BundleSafeUpdate
     def run_risk_check(results, config, options)
       return [] if options[:risk] == false
 
-      risk_checker = RiskChecker.new(config: config)
+      risk_checker = RiskChecker.new(config:, cache: owner_baseline.copy)
       risk_results = options[:refresh_cache] ? [] : risk_checker.check_all(results)
       output_risk_results(risk_results, options) unless options[:json]
       risk_checker.save_cache
       risk_results
+    end
+
+    def owner_baseline
+      @owner_baseline ||= RiskCache.new
     end
 
     def partition_results(results)
