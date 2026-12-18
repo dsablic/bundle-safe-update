@@ -26,10 +26,11 @@ module BundleSafeUpdate
 
     def run(args)
       options, gems = parse_options(args)
-      config = Config.new(options)
+      config = @config = Config.new(options)
       return dry_run(config) if options[:dry_run]
 
-      results = check_gems(config, options[:verbose], gems)
+      @verbose_io = options[:json] ? $stderr : $stdout
+      results = check_gems(config, gems)
       process_results(results, config, options)
     rescue StandardError => e
       handle_error(e, options || {})
@@ -49,21 +50,22 @@ module BundleSafeUpdate
       EXIT_SUCCESS
     end
 
-    def check_gems(config, verbose, gems = [])
-      puts(cyan('Checking gem versions...')) if verbose
+    def check_gems(config, gems = [])
+      verbose = config.verbose
+      @verbose_io.puts(cyan('Checking gem versions...')) if verbose
       outdated_gems = OutdatedChecker
                       .new(gems:)
                       .outdated_gems
       return log_empty_result(verbose) if outdated_gems.empty?
 
-      puts(cyan("Found #{outdated_gems.length} outdated gem(s)")) if verbose
+      @verbose_io.puts(cyan("Found #{outdated_gems.length} outdated gem(s)")) if verbose
       GemChecker
         .new(config:, max_threads: config.max_threads)
         .check_all(outdated_gems)
     end
 
     def log_empty_result(verbose)
-      puts(green('No outdated gems found.')) if verbose
+      @verbose_io.puts(green('No outdated gems found.')) if verbose
       []
     end
 
@@ -134,7 +136,7 @@ module BundleSafeUpdate
 
     def handle_error(error, options)
       warn(red("Error: #{error.message}"))
-      warn(error.backtrace.join("\n")) if options[:verbose]
+      warn(error.backtrace.join("\n")) if options[:verbose] || @config&.verbose
       puts(JSON.pretty_generate(ok: false, error: error.message)) if options[:json] && !@json_written
     end
   end

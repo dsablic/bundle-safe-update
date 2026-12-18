@@ -52,6 +52,21 @@ RSpec.describe BundleSafeUpdate::CLI do
         expect(cli.run([])).to eq(0)
       end
 
+      it 'writes verbose progress to stderr so --json output stays valid' do
+        output = nil
+        expect { output = capture_stdout { cli.run(['--json', '--verbose']) } }
+          .to output(/Checking gem versions/).to_stderr
+        expect(JSON.parse(output)['ok']).to be(true)
+      end
+
+      it 'honors verbose set in a config file' do
+        allow(File).to receive(:exist?).with(File.join(Dir.pwd, '.bundle-safe-update.yml')).and_return(true)
+        allow(YAML).to receive(:safe_load_file).and_call_original
+        allow(YAML).to receive(:safe_load_file)
+          .with(File.join(Dir.pwd, '.bundle-safe-update.yml')).and_return('verbose' => true)
+        expect { cli.run([]) }.to output(/Checking gem versions/).to_stdout
+      end
+
       it 'outputs JSON with ok: true when --json flag' do
         expect { cli.run(['--json']) }
           .to output(/"ok": true/).to_stdout
