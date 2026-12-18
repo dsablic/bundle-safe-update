@@ -12,11 +12,15 @@ module BundleSafeUpdate
       results = @gem_checker.check_all(changed_gems)
       return results unless @risk_checker
 
-      risk_blocked = risk_blocked_by_name(results.select(&:allowed))
+      risk_blocked = risk_blocked_by_name(results.select { |result| risk_checked?(result) })
       results.map { |result| risk_blocked.key?(result.name) ? risk_result(result, risk_blocked[result.name]) : result }
     end
 
     private
+
+    def risk_checked?(result)
+      result.allowed || result.reason == 'too new'
+    end
 
     def risk_blocked_by_name(candidates)
       @risk_checker.check_all(candidates).select(&:blocked).to_h { |risk| [risk.gem_name, risk] }

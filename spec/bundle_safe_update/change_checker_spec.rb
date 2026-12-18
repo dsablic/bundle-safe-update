@@ -48,9 +48,15 @@ RSpec.describe BundleSafeUpdate::ChangeChecker do
     expect([prism.allowed, prism.reason]).to eq([false, 'risk signal: major version jump (was 1.6.0)'])
   end
 
-  it 'only runs risk signals on gems that passed the age check' do
+  it 'runs risk signals on gems that passed or failed only the age check' do
     checker.check_all(changed)
-    expect(risk_checker).to have_received(:check_all).with([age_results.first])
+    expect(risk_checker).to have_received(:check_all).with(age_results.first(2))
+  end
+
+  it 'reports a too-new gem that a risk signal flags by its signal, so it cannot be exempted as too new' do
+    allow(risk_checker).to receive(:check_all).and_return([jump.dup.tap { |risk| risk.gem_name = 'rake' }])
+    rake = checker.check_all(changed).find { |result| result.name == 'rake' }
+    expect(rake.reason).to start_with('risk signal:')
   end
 
   it 'does not save the owner cache' do
