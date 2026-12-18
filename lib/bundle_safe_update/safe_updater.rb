@@ -6,7 +6,7 @@ require 'open3'
 
 module BundleSafeUpdate
   class SafeUpdater
-    Result = Struct.new(:success, :updated, :skipped, :blocked_dependencies, keyword_init: true)
+    Result = Struct.new(:success, :updated, :skipped, :blocked_dependencies, :cooled, keyword_init: true)
     BlockedDependency = Struct.new(:check_result, :needed_by, keyword_init: true)
 
     class LockfileMissing < StandardError; end
@@ -81,7 +81,7 @@ module BundleSafeUpdate
 
       changed = LockfileDiff.new(original, read_lockfile).changed_names
       Result.new(success: true, updated: remaining & changed, skipped: gem_names - remaining,
-                 blocked_dependencies: blocked.values)
+                 blocked_dependencies: blocked.values, cooled: cooled(remaining))
     end
 
     def resolve(original, remaining, blocked)
@@ -127,8 +127,12 @@ module BundleSafeUpdate
       end
     end
 
+    def cooled(gem_names)
+      resolver_cooldown? ? gem_names - @exempt : []
+    end
+
     def failure(blocked)
-      Result.new(success: false, updated: [], skipped: [], blocked_dependencies: blocked.values)
+      Result.new(success: false, updated: [], skipped: [], blocked_dependencies: blocked.values, cooled: [])
     end
 
     def read_lockfile

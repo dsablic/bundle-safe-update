@@ -309,7 +309,9 @@ curl https://rubygems.org/api/v1/gems/{gem_name}/owners.json
 |------|---------|
 | 0 | All checks passed |
 | 1 | Blocked by cooldown, risk signals, or vulnerabilities |
-| 2 | Unexpected error |
+| 2 | Unexpected error, or the update failed |
+
+With `--update`, a gem whose newest version is too new is not counted as blocked once Bundler's cooldown has resolved it to an older version, since the version it resolved to is past the cooldown.
 
 ## CI Integration
 

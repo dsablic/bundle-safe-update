@@ -140,6 +140,10 @@ RSpec.describe BundleSafeUpdate::SafeUpdater do
       expect(commands).to eq([described_class::LOCK_COMMAND + %w[rake rubocop --cooldown 14]])
     end
 
+    it 'reports the gems bundler resolved under the cooldown, excluding exempt ones' do
+      expect(updater.update(%w[rake rubocop], lock_only: true, exempt: %w[rubocop]).cooled).to eq(%w[rake])
+    end
+
     it 'resolves exempt gems in a separate pass without a cooldown' do
       updater.update(%w[rake rubocop], lock_only: true, exempt: %w[rubocop])
       expect(commands).to eq([
@@ -153,6 +157,10 @@ RSpec.describe BundleSafeUpdate::SafeUpdater do
     it 'runs bundle lock without the flag' do
       updater.update(%w[rake rubocop], lock_only: true)
       expect(commands).to eq([described_class::LOCK_COMMAND + %w[rake rubocop]])
+    end
+
+    it 'reports no gems as resolved under the cooldown' do
+      expect(updater.update(%w[rake rubocop], lock_only: true).cooled).to eq([])
     end
   end
 

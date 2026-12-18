@@ -360,6 +360,25 @@ RSpec.describe BundleSafeUpdate::CLI do
             .with(%w[rails pg nokogiri], lock_only: false, exempt: ['pg'])
         end
 
+        it 'does not count a too-new gem that bundler resolved under the cooldown as a violation' do
+          allow(safe_updater).to receive(:update).and_return(
+            BundleSafeUpdate::SafeUpdater::Result.new(
+              success: true, updated: %w[rails nokogiri], skipped: [], blocked_dependencies: [],
+              cooled: %w[rails nokogiri]
+            )
+          )
+          expect(cli.run(['--update'])).to eq(0)
+        end
+
+        it 'still counts a too-new gem that the update skipped as a violation' do
+          allow(safe_updater).to receive(:update).and_return(
+            BundleSafeUpdate::SafeUpdater::Result.new(
+              success: true, updated: %w[rails], skipped: %w[nokogiri], blocked_dependencies: [], cooled: %w[rails]
+            )
+          )
+          expect(cli.run(['--update'])).to eq(1)
+        end
+
         it 'does not list a gem that bundler updated as skipped' do
           allow(safe_updater).to receive(:update).and_return(
             BundleSafeUpdate::SafeUpdater::Result.new(

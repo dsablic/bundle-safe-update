@@ -104,7 +104,12 @@ module BundleSafeUpdate
     end
 
     def violations?(blocked, risk_results, update_result, audit_result)
-      blocked.any? || risk_results.any?(&:blocked) || update_blocked?(update_result) || vulnerable?(audit_result)
+      outstanding = blocked.reject { |result| cooled_by_update?(result, update_result) }
+      outstanding.any? || risk_results.any?(&:blocked) || update_blocked?(update_result) || vulnerable?(audit_result)
+    end
+
+    def cooled_by_update?(result, update_result)
+      result.reason == 'too new' && update_result&.cooled.to_a.include?(result.name)
     end
 
     def update_blocked?(update_result)
