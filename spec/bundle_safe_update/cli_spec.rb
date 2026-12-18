@@ -21,8 +21,13 @@ RSpec.describe BundleSafeUpdate::CLI do
     let(:outdated_checker) { instance_double(BundleSafeUpdate::OutdatedChecker) }
     let(:gem_checker) { instance_double(BundleSafeUpdate::GemChecker) }
     let(:risk_checker) { instance_double(BundleSafeUpdate::RiskChecker) }
+    let(:audit_checker) { instance_double(BundleSafeUpdate::AuditChecker) }
 
     before do
+      allow(BundleSafeUpdate::AuditChecker).to receive(:new).and_return(audit_checker)
+      allow(audit_checker).to receive(:check).and_return(
+        BundleSafeUpdate::AuditChecker::AuditResult.new(available: true, vulnerabilities: [], error: nil)
+      )
       allow(BundleSafeUpdate::OutdatedChecker).to receive(:new).and_return(outdated_checker)
       allow(BundleSafeUpdate::GemChecker).to receive(:new).and_return(gem_checker)
       allow(BundleSafeUpdate::RiskChecker).to receive(:new).and_return(risk_checker)
