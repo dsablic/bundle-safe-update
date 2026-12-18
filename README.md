@@ -209,7 +209,7 @@ To skip the audit check, use `--no-audit` or set `audit: false` in config.
 
 ### Risk Intelligence
 
-Bundle-safe-update analyzes gems for risk signals that may indicate supply chain threats:
+Bundle-safe-update analyzes gems for risk signals that may indicate supply chain threats. With `--update`, signals set to `block` also apply to every version the update would install, including dependencies and older versions picked by Bundler's cooldown:
 
 | Signal | Description | Default Threshold |
 |--------|-------------|-------------------|

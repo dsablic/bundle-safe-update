@@ -1,0 +1,35 @@
+# frozen_string_literal: true
+
+module BundleSafeUpdate
+  class ChangeChecker
+    def initialize(config:, lockfile_path:, risk: true, gem_checker: nil, risk_checker: nil)
+      lockfile_parser = LockfileParser.new(lockfile_path:)
+      @gem_checker = gem_checker || GemChecker.new(config:, max_threads: config.max_threads, lockfile_parser:)
+      @risk_checker = risk_checker || (risk && RiskChecker.new(config:, lockfile_parser:))
+    end
+
+    def check_all(changed_gems)
+      results = @gem_checker.check_all(changed_gems)
+      return results unless @risk_checker
+
+      risk_blocked = risk_blocked_by_name(results.select(&:allowed))
+      results.map { |result| risk_blocked.key?(result.name) ? risk_result(result, risk_blocked[result.name]) : result }
+    end
+
+    private
+
+    def risk_blocked_by_name(allowed)
+      blocked = @risk_checker.check_all(allowed).select(&:blocked)
+      @risk_checker.save_cache
+      blocked.to_h { |risk| [risk.gem_name, risk] }
+    end
+
+    def risk_result(result, risk)
+      messages = risk.signals.select { |signal| signal.mode == 'block' }.map(&:message)
+      result.dup.tap do |blocked|
+        blocked.allowed = false
+        blocked.reason = "risk signal: #{messages.join(', ')}"
+      end
+    end
+  end
+end

@@ -55,6 +55,8 @@ module BundleSafeUpdate
       end
 
       def blocked_reason(result, config)
+        return result.reason unless ['too new', 'version not found'].include?(result.reason)
+
         age_info = result.age_days ? "published #{result.age_days} days ago" : result.reason
         "#{age_info} (< #{config.cooldown_days} required)"
       end

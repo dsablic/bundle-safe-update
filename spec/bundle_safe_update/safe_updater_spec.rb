@@ -91,7 +91,9 @@ RSpec.describe BundleSafeUpdate::SafeUpdater do
     BundleSafeUpdate::BundlerCooldown.new(supported: resolver_cooldown, configured_days: configured_cooldown)
   end
   let(:updater) do
-    described_class.new(config:, lockfile_path:, runner:, checker_factory: -> { checker }, bundler_cooldown:)
+    described_class.new(
+      config:, lockfile_path:, runner:, checker_factory: ->(_lockfile_path) { checker }, bundler_cooldown:
+    )
   end
 
   before { File.write(lockfile_path, original) }

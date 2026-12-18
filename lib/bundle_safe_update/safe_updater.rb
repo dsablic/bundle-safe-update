@@ -58,13 +58,7 @@ module BundleSafeUpdate
     end
 
     def default_checker_factory(config)
-      lambda {
-        GemChecker.new(
-          config:,
-          max_threads: config.max_threads,
-          lockfile_parser: LockfileParser.new(lockfile_path: @lockfile_path)
-        )
-      }
+      ->(lockfile_path) { ChangeChecker.new(config:, lockfile_path:) }
     end
 
     def keep_original_unless_successful(original)
@@ -118,7 +112,7 @@ module BundleSafeUpdate
 
     def check_changes(original, resolved)
       diff = LockfileDiff.new(original, resolved)
-      too_new = @checker_factory.call.check_all(diff.changed_gems).reject(&:allowed).uniq(&:name)
+      too_new = @checker_factory.call(@lockfile_path).check_all(diff.changed_gems).reject(&:allowed).uniq(&:name)
       [diff, too_new]
     end
 

@@ -319,6 +319,16 @@ RSpec.describe BundleSafeUpdate::CLI do
             )
           end
 
+          it 'reports a risk-blocked dependency with its signal, not its age' do
+            dependency = BundleSafeUpdate::GemChecker::CheckResult.new(
+              name: 'actionpack', version: '8.0.0', age_days: 40, allowed: false,
+              reason: 'risk signal: major version jump (was 7.1.3)'
+            )
+            update_result.blocked_dependencies.first.check_result = dependency
+            expect { cli.run(['--update']) }
+              .to output(/BLOCKED: actionpack \(8.0.0\) - risk signal: major version jump .*needed to update/).to_stdout
+          end
+
           it 'reports the dependency and the update that needed it' do
             expect { cli.run(['--update']) }
               .to output(/BLOCKED: actionpack \(7.1.3.2\) - published 2 days ago .*needed to update rails/).to_stdout

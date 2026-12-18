@@ -11,9 +11,18 @@ module BundleSafeUpdate
         end
       end
 
+      def build_updater(config, options)
+        risk = options[:risk] != false
+        SafeUpdater.new(
+          config:,
+          runner: SafeUpdater.command_runner(out: options[:json] ? :err : :out),
+          checker_factory: ->(lockfile_path) { ChangeChecker.new(config:, lockfile_path:, risk:) }
+        )
+      end
+
       def perform_update(allowed, blocked, risk_results, config, options)
         @update_io = options[:json] ? $stderr : $stdout
-        updater = SafeUpdater.new(config:, runner: SafeUpdater.command_runner(out: options[:json] ? :err : :out))
+        updater = build_updater(config, options)
         risk_blocked_names = risk_results.select(&:blocked).map(&:gem_name)
         updatable = update_candidates(allowed, blocked, updater).reject { |r| risk_blocked_names.include?(r.name) }
         return if updatable.empty?
