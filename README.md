@@ -97,7 +97,8 @@ BLOCKED: nokogiri (1.16.4) - published 3 days ago (< 14 required)
 1 gem(s) violate minimum release age
 
 Updating 1 gem(s): rails
-Running: bundle lock --conservative --update rails, then bundle install
+Running: bundle lock --conservative --update rails --cooldown 14
+Then: bundle install
 Bundle updated successfully: rails
 
 Skipped 1 blocked gem(s): nokogiri
@@ -113,6 +114,29 @@ Skipped 2 blocked gem(s): rubocop, rubocop-ast
 ```
 
 Only versions allowed by your Gemfile's requirements are considered, so a gem pinned with `~> 3.0` is never reported as blocked because of a 4.x release.
+
+#### With Bundler's cooldown
+
+Bundler 4.0.20 and later can apply a cooldown itself while resolving. When it can, bundle-safe-update passes `--cooldown` to `bundle lock`, so Bundler resolves each gem, and each of its dependencies, to the newest version that is old enough. A gem whose newest release is too new is then updated to an older release instead of being skipped:
+
+```
+BLOCKED: prism (2.3.0) - published 6 days ago (< 14 required)
+
+Updating 2 gem(s): rubocop, prism
+Running: bundle lock --conservative --update rubocop prism --cooldown 14
+Then: bundle install
+The following gem versions were skipped by the cooldown setting:
+  * prism 2.3.0 (available in 2 days), resolved 2.2.0 instead
+Bundle updated successfully: rubocop, prism
+```
+
+Gems exempted by `ignore_gems`, `ignore_prefixes`, `trusted_owners` or `trusted_sources` are resolved in a separate pass with `--cooldown 0`. The age check described above still runs on the result, because Bundler treats versions without a published timestamp as old enough. With an older Bundler, gems whose newest version is too new are skipped.
+
+To apply a cooldown to everyday `bundle install`, `bundle add` and `bundle update` as well, set it in Bundler:
+
+```sh
+bundle config set cooldown 14
+```
 
 ### Updating Specific Gems
 

@@ -3,16 +3,12 @@
 module BundleSafeUpdate
   class CLI
     module UpdateOutput
-      def print_update_start(gem_names, lock_only: false)
-        names = gem_names.join(' ')
+      def print_update_start(gem_names, commands, lock_only: false)
+        target = lock_only ? 'lock file for ' : ''
         puts
-        if lock_only
-          puts(cyan("Updating lock file for #{gem_names.length} gem(s): #{gem_names.join(', ')}"))
-          puts(cyan("Running: bundle lock --conservative --update #{names}"))
-        else
-          puts(cyan("Updating #{gem_names.length} gem(s): #{gem_names.join(', ')}"))
-          puts(cyan("Running: bundle lock --conservative --update #{names}, then bundle install"))
-        end
+        puts(cyan("Updating #{target}#{gem_names.length} gem(s): #{gem_names.join(', ')}"))
+        commands.each { |command| puts(cyan("Running: #{command.join(' ')}")) }
+        puts(cyan('Then: bundle install')) unless lock_only
       end
 
       def print_update_result(result, config)

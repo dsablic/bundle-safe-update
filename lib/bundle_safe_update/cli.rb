@@ -18,6 +18,8 @@ module BundleSafeUpdate
     EXIT_VIOLATIONS = 1
     EXIT_ERROR = 2
 
+    AGE_CHECKED_REASONS = ['satisfies minimum age', 'too new'].freeze
+
     def self.run(args)
       new.run(args)
     end
@@ -69,7 +71,7 @@ module BundleSafeUpdate
       allowed, blocked = partition_results(results)
       output_results(results, blocked, config, options)
       risk_results = run_risk_check(results, config, options)
-      update_result = perform_update(allowed, blocked, risk_results, config) if config.update && allowed.any?
+      update_result = perform_update(allowed, blocked, risk_results, config) if config.update && results.any?
       audit_result = run_audit(config, options)
       return EXIT_ERROR if update_result&.success == false
 
@@ -122,18 +124,31 @@ module BundleSafeUpdate
     end
 
     def perform_update(allowed, blocked, risk_results, config)
+      updater = SafeUpdater.new(config:)
       risk_blocked_names = risk_results.select(&:blocked).map(&:gem_name)
-      updatable = allowed.reject { |r| risk_blocked_names.include?(r.name) }
+      updatable = update_candidates(allowed, blocked, updater).reject { |r| risk_blocked_names.include?(r.name) }
       return if updatable.empty?
 
-      update_result = run_safe_update(updatable.map(&:name), config)
-      print_skipped(blocked.map(&:name) + risk_blocked_names + update_result.skipped)
+      update_result = run_safe_update(updater, updatable, config)
+      print_not_updated(blocked.map(&:name) + risk_blocked_names, update_result)
       update_result
     end
 
-    def run_safe_update(gem_names, config)
-      print_update_start(gem_names, lock_only: config.lock_only)
-      result = SafeUpdater.new(config:).update(gem_names, lock_only: config.lock_only)
+    def print_not_updated(blocked_names, update_result)
+      print_skipped(blocked_names + update_result.skipped - update_result.updated)
+    end
+
+    def update_candidates(allowed, blocked, updater)
+      return allowed unless updater.resolver_cooldown?
+
+      allowed + blocked.select { |result| result.reason == 'too new' }
+    end
+
+    def run_safe_update(updater, updatable, config)
+      gem_names = updatable.map(&:name)
+      exempt = updatable.reject { |result| AGE_CHECKED_REASONS.include?(result.reason) }.map(&:name)
+      print_update_start(gem_names, updater.lock_commands(gem_names, exempt:), lock_only: config.lock_only)
+      result = updater.update(gem_names, lock_only: config.lock_only, exempt:)
       print_update_result(result, config)
       result
     end

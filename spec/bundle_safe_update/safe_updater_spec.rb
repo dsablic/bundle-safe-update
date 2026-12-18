@@ -62,7 +62,9 @@ RSpec.describe BundleSafeUpdate::SafeUpdater do
       envs << env
       next install_succeeds if command == described_class::INSTALL_COMMAND
 
-      resolution = resolutions[command.drop(described_class::LOCK_COMMAND.length).sort]
+      args = command.drop(described_class::LOCK_COMMAND.length)
+      args = args.take(args.index('--cooldown') || args.length)
+      resolution = resolutions[args.sort]
       File.write(lockfile_path, resolution) if resolution
       !resolution.nil?
     end
@@ -82,9 +84,10 @@ RSpec.describe BundleSafeUpdate::SafeUpdater do
     checker
   end
 
-  let(:config) { instance_double(BundleSafeUpdate::Config, max_threads: 4) }
+  let(:config) { instance_double(BundleSafeUpdate::Config, max_threads: 4, cooldown_days: 14) }
+  let(:resolver_cooldown) { false }
   let(:updater) do
-    described_class.new(config:, lockfile_path:, runner:, checker_factory: -> { checker })
+    described_class.new(config:, lockfile_path:, runner:, checker_factory: -> { checker }, resolver_cooldown:)
   end
 
   before { File.write(lockfile_path, original) }
@@ -125,6 +128,39 @@ RSpec.describe BundleSafeUpdate::SafeUpdater do
       blocked = updater.update(%w[rake rubocop], lock_only: false).blocked_dependencies
       expect(blocked.map { |b| [b.check_result.name, b.check_result.version, b.needed_by] })
         .to eq([['prism', '2.3.0', %w[rubocop]]])
+    end
+  end
+
+  context 'when bundler applies the cooldown during resolution' do
+    let(:resolver_cooldown) { true }
+    let(:resolutions) { { %w[rake rubocop] => both_updated, %w[rake] => rake_updated, %w[rubocop] => both_updated } }
+
+    it 'passes the cooldown to bundle lock after the gem names, which --update consumes' do
+      updater.update(%w[rake rubocop], lock_only: true)
+      expect(commands).to eq([described_class::LOCK_COMMAND + %w[rake rubocop --cooldown 14]])
+    end
+
+    it 'resolves exempt gems in a separate pass without a cooldown' do
+      updater.update(%w[rake rubocop], lock_only: true, exempt: %w[rubocop])
+      expect(commands).to eq([
+                               described_class::LOCK_COMMAND + %w[rubocop --cooldown 0],
+                               described_class::LOCK_COMMAND + %w[rake --cooldown 14]
+                             ])
+    end
+  end
+
+  context 'when bundler does not apply a cooldown' do
+    it 'runs bundle lock without the flag' do
+      updater.update(%w[rake rubocop], lock_only: true)
+      expect(commands).to eq([described_class::LOCK_COMMAND + %w[rake rubocop]])
+    end
+  end
+
+  context 'when a requested gem has no newer version that resolves' do
+    let(:resolutions) { { %w[rake rubocop] => rake_updated } }
+
+    it 'reports only the gems whose version changed as updated' do
+      expect(updater.update(%w[rake rubocop], lock_only: true).updated).to eq(%w[rake])
     end
   end
 

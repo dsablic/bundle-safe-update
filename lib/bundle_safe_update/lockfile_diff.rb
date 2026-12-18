@@ -33,14 +33,14 @@ module BundleSafeUpdate
       end
     end
 
+    def changed_names
+      added_specs.map(&:first).uniq
+    end
+
     private
 
     def added_specs
       @new_specs - @old_specs
-    end
-
-    def changed_names
-      added_specs.map(&:first).uniq
     end
 
     def parse(content)

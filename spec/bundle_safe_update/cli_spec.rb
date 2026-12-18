@@ -228,7 +228,10 @@ RSpec.describe BundleSafeUpdate::CLI do
 
       before do
         allow(BundleSafeUpdate::SafeUpdater).to receive(:new).and_return(safe_updater)
-        allow(safe_updater).to receive(:update).and_return(update_result)
+        allow(safe_updater).to receive_messages(update: update_result, resolver_cooldown?: false)
+        allow(safe_updater).to receive(:lock_commands) do |names, **|
+          [BundleSafeUpdate::SafeUpdater::LOCK_COMMAND + names]
+        end
       end
 
       context 'when there are allowed gems' do
@@ -239,7 +242,7 @@ RSpec.describe BundleSafeUpdate::CLI do
 
         it 'updates allowed gems' do
           cli.run(['--update'])
-          expect(safe_updater).to have_received(:update).with(['rails'], lock_only: false)
+          expect(safe_updater).to have_received(:update).with(['rails'], lock_only: false, exempt: [])
         end
 
         it 'outputs success message when update succeeds' do
@@ -307,7 +310,7 @@ RSpec.describe BundleSafeUpdate::CLI do
 
         it 'updates only allowed gems' do
           cli.run(['--update'])
-          expect(safe_updater).to have_received(:update).with(['rails'], lock_only: false)
+          expect(safe_updater).to have_received(:update).with(['rails'], lock_only: false, exempt: [])
         end
 
         it 'outputs skipped gems message' do
@@ -332,6 +335,41 @@ RSpec.describe BundleSafeUpdate::CLI do
         end
       end
 
+      context 'when bundler can apply the cooldown during resolution' do
+        let(:ignored_gem) do
+          BundleSafeUpdate::OutdatedChecker::OutdatedGem.new(
+            name: 'pg', current_version: '1.5.0', newest_version: '1.6.0'
+          )
+        end
+
+        let(:ignored_result) do
+          BundleSafeUpdate::GemChecker::CheckResult.new(
+            name: 'pg', version: '1.6.0', age_days: nil, allowed: true, reason: 'ignored'
+          )
+        end
+
+        before do
+          allow(safe_updater).to receive(:resolver_cooldown?).and_return(true)
+          allow(outdated_checker).to receive(:outdated_gems).and_return([allowed_gem, blocked_gem, ignored_gem])
+          allow(gem_checker).to receive(:check_all).and_return([allowed_result, blocked_result, ignored_result])
+        end
+
+        it 'also updates gems whose newest version is too new, letting bundler pick an older one' do
+          cli.run(['--update'])
+          expect(safe_updater).to have_received(:update)
+            .with(%w[rails pg nokogiri], lock_only: false, exempt: ['pg'])
+        end
+
+        it 'does not list a gem that bundler updated as skipped' do
+          allow(safe_updater).to receive(:update).and_return(
+            BundleSafeUpdate::SafeUpdater::Result.new(
+              success: true, updated: %w[rails pg nokogiri], skipped: [], blocked_dependencies: []
+            )
+          )
+          expect { cli.run(['--update']) }.not_to output(/Skipped/).to_stdout
+        end
+      end
+
       context 'when no outdated gems' do
         before do
           allow(outdated_checker).to receive(:outdated_gems).and_return([])
@@ -351,7 +389,7 @@ RSpec.describe BundleSafeUpdate::CLI do
 
         it 'updates the lock file only' do
           cli.run(['--update', '--lock-only'])
-          expect(safe_updater).to have_received(:update).with(['rails'], lock_only: true)
+          expect(safe_updater).to have_received(:update).with(['rails'], lock_only: true, exempt: [])
         end
 
         it 'outputs lock-only message' do
