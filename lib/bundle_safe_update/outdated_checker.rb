@@ -48,7 +48,7 @@ module BundleSafeUpdate
     end
 
     def parse_line(line)
-      match = line.match(/^(\S+)\s+\(newest\s+([\d.]+),?\s*installed\s+([\d.]+)/)
+      match = line.match(/^(\S+)\s+\(newest\s+([^,\s)]+),?\s*installed\s+([^,\s)]+)/)
       return nil unless match
 
       OutdatedGem.new(

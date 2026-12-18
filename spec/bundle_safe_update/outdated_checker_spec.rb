@@ -78,6 +78,19 @@ RSpec.describe BundleSafeUpdate::OutdatedChecker do
       end
     end
 
+    context 'with prerelease versions' do
+      let(:parseable_output) do
+        <<~OUTPUT
+          rails (newest 8.1.0.rc1, installed 8.0.2.beta2, requested >= 8.0.0.a)
+        OUTPUT
+      end
+
+      it 'keeps the gem with its full version strings' do
+        gem = checker.outdated_gems.first
+        expect([gem.name, gem.newest_version, gem.current_version]).to eq(%w[rails 8.1.0.rc1 8.0.2.beta2])
+      end
+    end
+
     context 'with non-parseable lines' do
       let(:parseable_output) do
         <<~OUTPUT
