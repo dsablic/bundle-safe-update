@@ -35,6 +35,26 @@ RSpec.describe BundleSafeUpdate::OutdatedChecker do
       expect(nokogiri.current_version).to eq('1.16.2')
     end
 
+    describe 'bundle outdated command' do
+      let(:commands) { [] }
+      let(:executor) do
+        lambda do |cmd|
+          commands << cmd
+          ''
+        end
+      end
+
+      it 'only reports versions the Gemfile constraints allow' do
+        checker.outdated_gems
+        expect(commands.first).to include('--filter-strict')
+      end
+
+      it 'passes requested gem names to bundle outdated' do
+        described_class.new(gems: ['rails'], executor: executor).outdated_gems
+        expect(commands.first.last).to eq('rails')
+      end
+    end
+
     context 'with empty output' do
       let(:executor) { ->(_cmd) { '' } }
 

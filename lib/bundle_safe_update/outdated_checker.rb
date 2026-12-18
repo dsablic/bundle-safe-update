@@ -7,7 +7,7 @@ module BundleSafeUpdate
   class OutdatedChecker
     OutdatedGem = Struct.new(:name, :current_version, :newest_version, keyword_init: true)
 
-    BUNDLE_COMMAND = %w[bundle outdated --parseable].freeze
+    BUNDLE_COMMAND = %w[bundle outdated --parseable --filter-strict].freeze
 
     def initialize(gems: [], executor: nil)
       @gems = gems
