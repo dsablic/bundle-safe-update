@@ -219,29 +219,81 @@ RSpec.describe BundleSafeUpdate::CLI do
         )
       end
 
+      let(:safe_updater) { instance_double(BundleSafeUpdate::SafeUpdater) }
+      let(:update_result) do
+        BundleSafeUpdate::SafeUpdater::Result.new(
+          success: true, updated: ['rails'], skipped: [], blocked_dependencies: []
+        )
+      end
+
+      before do
+        allow(BundleSafeUpdate::SafeUpdater).to receive(:new).and_return(safe_updater)
+        allow(safe_updater).to receive(:update).and_return(update_result)
+      end
+
       context 'when there are allowed gems' do
         before do
           allow(outdated_checker).to receive(:outdated_gems).and_return([allowed_gem])
           allow(gem_checker).to receive(:check_all).and_return([allowed_result])
         end
 
-        it 'runs bundle update for allowed gems' do
-          expect(cli).to receive(:system)
-            .with('bundle', 'update', '--conservative', 'rails')
-            .and_return(true)
+        it 'updates allowed gems' do
           cli.run(['--update'])
+          expect(safe_updater).to have_received(:update).with(['rails'], lock_only: false)
         end
 
         it 'outputs success message when update succeeds' do
-          allow(cli).to receive(:system).and_return(true)
           expect { cli.run(['--update']) }
-            .to output(/Bundle updated successfully/).to_stdout
+            .to output(/Bundle updated successfully: rails/).to_stdout
         end
 
-        it 'outputs failure message when update fails' do
-          allow(cli).to receive(:system).and_return(false)
-          expect { cli.run(['--update']) }
-            .to output(/Bundle update failed/).to_stdout
+        context 'when the update fails' do
+          let(:update_result) do
+            BundleSafeUpdate::SafeUpdater::Result.new(
+              success: false, updated: [], skipped: [], blocked_dependencies: []
+            )
+          end
+
+          it 'outputs failure message' do
+            expect { cli.run(['--update']) }
+              .to output(/Bundle update failed/).to_stdout
+          end
+
+          it 'returns error exit code' do
+            expect(cli.run(['--update'])).to eq(2)
+          end
+
+          it 'returns error exit code even with --warn-only' do
+            expect(cli.run(['--update', '--warn-only'])).to eq(2)
+          end
+        end
+
+        context 'when a dependency of the update is too new' do
+          let(:update_result) do
+            dependency = BundleSafeUpdate::GemChecker::CheckResult.new(
+              name: 'actionpack', version: '7.1.3.2', age_days: 2, allowed: false, reason: 'too new'
+            )
+            BundleSafeUpdate::SafeUpdater::Result.new(
+              success: true, updated: [], skipped: ['rails'],
+              blocked_dependencies: [
+                BundleSafeUpdate::SafeUpdater::BlockedDependency.new(check_result: dependency, needed_by: ['rails'])
+              ]
+            )
+          end
+
+          it 'reports the dependency and the update that needed it' do
+            expect { cli.run(['--update']) }
+              .to output(/BLOCKED: actionpack \(7.1.3.2\) - published 2 days ago .*needed to update rails/).to_stdout
+          end
+
+          it 'lists the gem as skipped' do
+            expect { cli.run(['--update']) }
+              .to output(/Skipped 1 blocked gem\(s\): rails/).to_stdout
+          end
+
+          it 'returns violations exit code' do
+            expect(cli.run(['--update'])).to eq(1)
+          end
         end
       end
 
@@ -253,21 +305,17 @@ RSpec.describe BundleSafeUpdate::CLI do
             .and_return([allowed_result, blocked_result])
         end
 
-        it 'runs bundle update only for allowed gems' do
-          expect(cli).to receive(:system)
-            .with('bundle', 'update', '--conservative', 'rails')
-            .and_return(true)
+        it 'updates only allowed gems' do
           cli.run(['--update'])
+          expect(safe_updater).to have_received(:update).with(['rails'], lock_only: false)
         end
 
         it 'outputs skipped gems message' do
-          allow(cli).to receive(:system).and_return(true)
           expect { cli.run(['--update']) }
             .to output(/Skipped 1 blocked gem\(s\): nokogiri/).to_stdout
         end
 
         it 'returns violations exit code even after update' do
-          allow(cli).to receive(:system).and_return(true)
           expect(cli.run(['--update'])).to eq(1)
         end
       end
@@ -278,9 +326,9 @@ RSpec.describe BundleSafeUpdate::CLI do
           allow(gem_checker).to receive(:check_all).and_return([blocked_result])
         end
 
-        it 'does not run bundle update' do
-          expect(cli).not_to receive(:system)
+        it 'does not update' do
           cli.run(['--update'])
+          expect(safe_updater).not_to have_received(:update)
         end
       end
 
@@ -289,9 +337,9 @@ RSpec.describe BundleSafeUpdate::CLI do
           allow(outdated_checker).to receive(:outdated_gems).and_return([])
         end
 
-        it 'does not run bundle update' do
-          expect(cli).not_to receive(:system)
+        it 'does not update' do
           cli.run(['--update'])
+          expect(safe_updater).not_to have_received(:update)
         end
       end
 
@@ -301,21 +349,17 @@ RSpec.describe BundleSafeUpdate::CLI do
           allow(gem_checker).to receive(:check_all).and_return([allowed_result])
         end
 
-        it 'runs bundle lock --update instead of bundle update' do
-          expect(cli).to receive(:system)
-            .with('bundle', 'lock', '--conservative', '--update', 'rails')
-            .and_return(true)
+        it 'updates the lock file only' do
           cli.run(['--update', '--lock-only'])
+          expect(safe_updater).to have_received(:update).with(['rails'], lock_only: true)
         end
 
         it 'outputs lock-only message' do
-          allow(cli).to receive(:system).and_return(true)
           expect { cli.run(['--update', '--lock-only']) }
             .to output(/Updating lock file for 1 gem\(s\)/).to_stdout
         end
 
         it 'outputs the bundle lock command' do
-          allow(cli).to receive(:system).and_return(true)
           expect { cli.run(['--update', '--lock-only']) }
             .to output(/Running: bundle lock --conservative --update rails/).to_stdout
         end

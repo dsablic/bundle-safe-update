@@ -97,11 +97,22 @@ BLOCKED: nokogiri (1.16.4) - published 3 days ago (< 14 required)
 1 gem(s) violate minimum release age
 
 Updating 1 gem(s): rails
-Running: bundle update rails
-Bundle updated successfully.
+Running: bundle lock --conservative --update rails, then bundle install
+Bundle updated successfully: rails
 
 Skipped 1 blocked gem(s): nokogiri
 ```
+
+Updating one gem can pull in new versions of its dependencies. Before installing anything, bundle-safe-update resolves the new lockfile and checks the age of every gem whose version changed, not just the outdated ones it listed. If a dependency is too new, the lockfile is restored, the gems whose update needs it are skipped, and the rest are resolved again:
+
+```
+BLOCKED: prism (2.3.0) - published 6 days ago (< 14 required), needed to update rubocop, rubocop-ast
+Bundle updated successfully: rake
+
+Skipped 2 blocked gem(s): rubocop, rubocop-ast
+```
+
+Only versions allowed by your Gemfile's requirements are considered, so a gem pinned with `~> 3.0` is never reported as blocked because of a 4.x release.
 
 ### Updating Specific Gems
 

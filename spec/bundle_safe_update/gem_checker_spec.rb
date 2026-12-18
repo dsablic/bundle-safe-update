@@ -33,7 +33,7 @@ RSpec.describe BundleSafeUpdate::GemChecker do
     context 'when gem is old enough' do
       before do
         allow(config).to receive(:ignored?).with('nokogiri').and_return(false)
-        allow(api).to receive(:version_age_days).with('nokogiri', '1.16.4').and_return(20)
+        allow(api).to receive(:version_age_days).with('nokogiri', '1.16.4', platform: nil).and_return(20)
       end
 
       it 'returns allowed result' do
@@ -47,7 +47,7 @@ RSpec.describe BundleSafeUpdate::GemChecker do
     context 'when gem is too new' do
       before do
         allow(config).to receive(:ignored?).with('nokogiri').and_return(false)
-        allow(api).to receive(:version_age_days).with('nokogiri', '1.16.4').and_return(3)
+        allow(api).to receive(:version_age_days).with('nokogiri', '1.16.4', platform: nil).and_return(3)
       end
 
       it 'returns blocked result' do
@@ -122,7 +122,7 @@ RSpec.describe BundleSafeUpdate::GemChecker do
     context 'when version not found' do
       before do
         allow(config).to receive(:ignored?).with('nokogiri').and_return(false)
-        allow(api).to receive(:version_age_days).with('nokogiri', '1.16.4').and_return(nil)
+        allow(api).to receive(:version_age_days).with('nokogiri', '1.16.4', platform: nil).and_return(nil)
       end
 
       it 'returns blocked result' do
@@ -145,7 +145,7 @@ RSpec.describe BundleSafeUpdate::GemChecker do
     before do
       allow(config).to receive(:ignored?).with('nokogiri').and_return(false)
       allow(config).to receive(:ignored?).with('rails').and_return(true)
-      allow(api).to receive(:version_age_days).with('nokogiri', '1.16.4').and_return(3)
+      allow(api).to receive(:version_age_days).with('nokogiri', '1.16.4', platform: nil).and_return(3)
     end
 
     it 'checks all gems' do

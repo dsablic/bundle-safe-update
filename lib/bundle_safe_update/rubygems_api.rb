@@ -21,9 +21,10 @@ module BundleSafeUpdate
       @http_client = http_client
     end
 
-    def fetch_version_info(gem_name, version)
-      versions = fetch_versions(gem_name)
-      versions.find { |v| v['number'] == version }
+    def fetch_version_info(gem_name, version, platform: nil)
+      fetch_versions(gem_name).find do |v|
+        v['number'] == version && (platform.nil? || v['platform'] == platform)
+      end
     end
 
     def fetch_versions(gem_name)
@@ -39,8 +40,8 @@ module BundleSafeUpdate
       raise ApiError, "Invalid JSON response for #{gem_name}: #{e.message}"
     end
 
-    def version_age_days(gem_name, version)
-      info = fetch_version_info(gem_name, version)
+    def version_age_days(gem_name, version, platform: nil)
+      info = fetch_version_info(gem_name, version, platform:)
       return nil unless info
 
       created_at = Time.parse(info['created_at'])

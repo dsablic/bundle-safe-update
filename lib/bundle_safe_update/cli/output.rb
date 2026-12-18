@@ -125,31 +125,6 @@ module BundleSafeUpdate
         puts(yellow("#{blocks} gem(s) blocked by risk signals")) if blocks.positive?
         puts(yellow("#{warnings} risk warning(s)")) if warnings.positive?
       end
-
-      def print_update_start(gem_names, lock_only: false)
-        puts
-        if lock_only
-          puts(cyan("Updating lock file for #{gem_names.length} gem(s): #{gem_names.join(', ')}"))
-          puts(cyan("Running: bundle lock --conservative --update #{gem_names.join(' ')}"))
-        else
-          puts(cyan("Updating #{gem_names.length} gem(s): #{gem_names.join(', ')}"))
-          puts(cyan("Running: bundle update --conservative #{gem_names.join(' ')}"))
-        end
-      end
-
-      def print_update_result(success)
-        puts(success ? green('Bundle updated successfully.') : red('Bundle update failed.'))
-      end
-
-      def print_skipped(blocked, risk_blocked_names)
-        total_skipped = blocked.length + risk_blocked_names.length
-        return if total_skipped.zero?
-
-        cooldown_names = blocked.map(&:name)
-        all_skipped = (cooldown_names + risk_blocked_names).uniq.join(', ')
-        puts
-        puts(yellow("Skipped #{total_skipped} blocked gem(s): #{all_skipped}"))
-      end
     end
   end
 end

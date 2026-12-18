@@ -5,7 +5,7 @@ require 'open3'
 
 module BundleSafeUpdate
   class OutdatedChecker
-    OutdatedGem = Struct.new(:name, :current_version, :newest_version, keyword_init: true)
+    OutdatedGem = Struct.new(:name, :current_version, :newest_version, :platform, keyword_init: true)
 
     BUNDLE_COMMAND = %w[bundle outdated --parseable --filter-strict].freeze
 

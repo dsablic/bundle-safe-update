@@ -18,7 +18,7 @@ module BundleSafeUpdate
       return trusted_source_result(gem_info) if trusted_source?(gem_info.name)
       return trusted_owner_result(gem_info) if trusted_owner?(gem_info.name)
 
-      age_days = @api.version_age_days(gem_info.name, gem_info.newest_version)
+      age_days = @api.version_age_days(gem_info.name, gem_info.newest_version, platform: gem_info.platform)
       return not_found_result(gem_info) if age_days.nil?
 
       age_check_result(gem_info, age_days)

@@ -5,12 +5,14 @@ require 'optparse'
 require 'json'
 require_relative 'cli/options'
 require_relative 'cli/output'
+require_relative 'cli/update_output'
 
 module BundleSafeUpdate
   class CLI
     include ColorOutput
     include Options
     include Output
+    include UpdateOutput
 
     EXIT_SUCCESS = 0
     EXIT_VIOLATIONS = 1
@@ -67,8 +69,11 @@ module BundleSafeUpdate
       allowed, blocked = partition_results(results)
       output_results(results, blocked, config, options)
       risk_results = run_risk_check(results, config, options)
-      perform_update(allowed, blocked, risk_results, config) if config.update && allowed.any?
-      determine_exit_code(config, blocked, risk_results, run_audit(config, options))
+      update_result = perform_update(allowed, blocked, risk_results, config) if config.update && allowed.any?
+      audit_result = run_audit(config, options)
+      return EXIT_ERROR if update_result&.success == false
+
+      determine_exit_code(config, [blocked, risk_results, update_result], audit_result)
     end
 
     def run_risk_check(results, config, options)
@@ -89,15 +94,23 @@ module BundleSafeUpdate
       options[:json] ? output_json(results, blocked, config) : output_human(results, blocked, config)
     end
 
-    def determine_exit_code(config, blocked, risk_results, audit_result)
+    def determine_exit_code(config, check_results, audit_result)
       return EXIT_SUCCESS if config.warn_only
-      return EXIT_SUCCESS unless violations?(blocked, risk_results, audit_result)
+      return EXIT_SUCCESS unless violations?(*check_results, audit_result)
 
       EXIT_VIOLATIONS
     end
 
-    def violations?(blocked, risk_results, audit_result)
-      blocked.any? || risk_results.any?(&:blocked) || audit_result&.vulnerabilities&.any?
+    def violations?(blocked, risk_results, update_result, audit_result)
+      blocked.any? || risk_results.any?(&:blocked) || update_blocked?(update_result) || vulnerable?(audit_result)
+    end
+
+    def update_blocked?(update_result)
+      update_result&.blocked_dependencies&.any?
+    end
+
+    def vulnerable?(audit_result)
+      audit_result&.vulnerabilities&.any?
     end
 
     def run_audit(config, options)
@@ -113,23 +126,16 @@ module BundleSafeUpdate
       updatable = allowed.reject { |r| risk_blocked_names.include?(r.name) }
       return if updatable.empty?
 
-      gem_names = updatable.map(&:name)
-      run_bundle_update(gem_names, config.lock_only)
-      print_skipped(blocked, risk_blocked_names)
+      update_result = run_safe_update(updatable.map(&:name), config)
+      print_skipped(blocked.map(&:name) + risk_blocked_names + update_result.skipped)
+      update_result
     end
 
-    def run_bundle_update(gem_names, lock_only)
-      print_update_start(gem_names, lock_only:)
-      result = Bundler.with_unbundled_env { system(*update_command(gem_names, lock_only)) }
-      print_update_result(result)
-    end
-
-    def update_command(gem_names, lock_only)
-      if lock_only
-        %w[bundle lock --conservative --update] + gem_names
-      else
-        %w[bundle update --conservative] + gem_names
-      end
+    def run_safe_update(gem_names, config)
+      print_update_start(gem_names, lock_only: config.lock_only)
+      result = SafeUpdater.new(config:).update(gem_names, lock_only: config.lock_only)
+      print_update_result(result, config)
+      result
     end
 
     def handle_error(error, verbose)

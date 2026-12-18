@@ -46,6 +46,24 @@ RSpec.describe BundleSafeUpdate::RubygemsApi do
       info = api.fetch_version_info('nokogiri', '9.9.9')
       expect(info).to be_nil
     end
+
+    context 'with platform builds published at different times' do
+      let(:versions_response) do
+        [
+          { 'number' => '1.16.4', 'platform' => 'x86_64-linux', 'created_at' => '2024-05-01T12:00:00Z' },
+          { 'number' => '1.16.4', 'platform' => 'ruby', 'created_at' => '2024-04-10T12:00:00Z' }
+        ].to_json
+      end
+
+      it 'returns the build for the requested platform' do
+        info = api.fetch_version_info('nokogiri', '1.16.4', platform: 'ruby')
+        expect(info['created_at']).to eq('2024-04-10T12:00:00Z')
+      end
+
+      it 'returns nil when the platform has no build of that version' do
+        expect(api.fetch_version_info('nokogiri', '1.16.4', platform: 'arm64-darwin')).to be_nil
+      end
+    end
   end
 
   describe '#version_age_days' do
