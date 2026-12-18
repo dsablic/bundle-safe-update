@@ -400,6 +400,18 @@ RSpec.describe BundleSafeUpdate::CLI do
         end
       end
 
+      context 'with --no-update after --update' do
+        before do
+          allow(outdated_checker).to receive(:outdated_gems).and_return([allowed_gem])
+          allow(gem_checker).to receive(:check_all).and_return([allowed_result])
+        end
+
+        it 'does not update' do
+          cli.run(['--update', '--no-update'])
+          expect(safe_updater).not_to have_received(:update)
+        end
+      end
+
       context 'with --lock-only flag' do
         before do
           allow(outdated_checker).to receive(:outdated_gems).and_return([allowed_gem])

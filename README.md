@@ -45,6 +45,7 @@ bundle-safe-update rails sidekiq
 | `--config PATH` | Path to config file |
 | `--cooldown DAYS` | Minimum age in days (overrides config) |
 | `--update` | Update gems that pass the cooldown check |
+| `--no-update` | Only check, even if `update: true` is set in a config file |
 | `--warn-only` | Report violations but exit with success |
 | `--no-audit` | Skip vulnerability audit |
 | `--no-risk` | Skip risk signal checking |

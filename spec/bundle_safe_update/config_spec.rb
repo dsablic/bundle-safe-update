@@ -130,6 +130,12 @@ RSpec.describe BundleSafeUpdate::Config do
       config = described_class.new(update: true)
       expect(config.update).to be(true)
     end
+
+    it 'CLI --no-update overrides update enabled in a config file' do
+      allow(YAML).to receive(:safe_load_file).with(local_config_path).and_return({ 'update' => true })
+      config = described_class.new(update: false)
+      expect(config.update).to be(false)
+    end
   end
 
   describe 'custom config file' do
