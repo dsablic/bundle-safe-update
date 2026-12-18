@@ -26,22 +26,23 @@ module BundleSafeUpdate
         items.empty? ? '(none)' : items.join(', ')
       end
 
-      def output_json(results, blocked, config)
-        puts(JSON.pretty_generate(build_json_output(results, blocked, config)))
+      def output_json(results, config, blocked, update = nil)
+        puts(JSON.pretty_generate(build_json_output(results, config, blocked, update)))
       end
 
-      def build_json_output(results, blocked, config)
+      def build_json_output(results, config, blocked, update)
         {
-          ok: blocked.empty?,
+          ok: blocked.empty? && update.to_h.fetch(:blocked_dependencies, []).empty?,
           cooldown_days: config.cooldown_days,
           checked: results.length,
-          blocked: blocked.map { |r| { name: r.name, version: r.version, age_days: r.age_days } }
-        }
+          blocked: blocked.map { |r| { name: r.name, version: r.version, age_days: r.age_days } },
+          update:
+        }.compact
       end
 
       def output_human(results, blocked, config)
         results.each { |result| print_result(result, config) }
-        print_summary(blocked)
+        print_summary(blocked, updating: config.update)
       end
 
       def print_result(result, config)
@@ -57,10 +58,12 @@ module BundleSafeUpdate
         "#{age_info} (< #{config.cooldown_days} required)"
       end
 
-      def print_summary(blocked)
+      def print_summary(blocked, updating: false)
         puts
         if blocked.empty?
           puts(green('All gem versions satisfy minimum age requirements.'))
+        elsif updating
+          puts(yellow("#{blocked.length} gem(s) have a newest version within the cooldown"))
         else
           puts(yellow("#{blocked.length} gem(s) violate minimum release age"))
         end

@@ -81,6 +81,24 @@ JSON output (`--json`):
 }
 ```
 
+With `--update`, the JSON is written after the update and gains an `update` object. `blocked` then lists only gems the update could not handle, and `held_back` lists gems that Bundler's cooldown resolved to an older version. Progress messages and Bundler's own output go to stderr, so stdout holds only the JSON:
+
+```json
+{
+  "ok": true,
+  "cooldown_days": 14,
+  "checked": 2,
+  "blocked": [],
+  "update": {
+    "success": true,
+    "updated": ["rails", "nokogiri"],
+    "skipped": [],
+    "held_back": ["nokogiri"],
+    "blocked_dependencies": []
+  }
+}
+```
+
 ### Updating Safe Gems
 
 By default, `bundle-safe-update` only checks gems and reports results. Use `--update` to automatically update gems that pass the cooldown check:

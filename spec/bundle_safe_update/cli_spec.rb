@@ -379,6 +379,47 @@ RSpec.describe BundleSafeUpdate::CLI do
           expect(cli.run(['--update'])).to eq(1)
         end
 
+        context 'when bundler resolved a too-new gem under the cooldown' do
+          before do
+            allow(safe_updater).to receive(:update).and_return(
+              BundleSafeUpdate::SafeUpdater::Result.new(
+                success: true, updated: %w[rails], skipped: [], blocked_dependencies: [],
+                cooled: %w[rails nokogiri]
+              )
+            )
+          end
+
+          it 'describes the gem as within the cooldown rather than a violation' do
+            expect { cli.run(['--update']) }
+              .to output(/1 gem\(s\) have a newest version within the cooldown/).to_stdout
+          end
+
+          it 'reports the gem as held back, not skipped' do
+            expect { cli.run(['--update']) }
+              .to output(/Held back by the cooldown: nokogiri/).to_stdout
+            expect { cli.run(['--update']) }.not_to output(/Skipped/).to_stdout
+          end
+
+          it 'writes only JSON to stdout, after the update' do
+            output = capture_stdout { cli.run(['--update', '--json']) }
+            json = JSON.parse(output)
+            expect(json.slice('ok', 'blocked')).to eq('ok' => true, 'blocked' => [])
+            expect(json['update'].slice('success', 'updated', 'held_back'))
+              .to eq('success' => true, 'updated' => %w[rails], 'held_back' => %w[nokogiri])
+          end
+
+          it 'sends bundler output to stderr in JSON mode' do
+            allow(BundleSafeUpdate::SafeUpdater).to receive(:command_runner).and_call_original
+            capture_stdout { cli.run(['--update', '--json']) }
+            expect(BundleSafeUpdate::SafeUpdater).to have_received(:command_runner).with(out: :err)
+          end
+
+          it 'sends update messages to stderr in JSON mode' do
+            expect { capture_stdout { cli.run(['--update', '--json']) } }
+              .to output(/Held back by the cooldown: nokogiri/).to_stderr
+          end
+        end
+
         it 'does not list a gem that bundler updated as skipped' do
           allow(safe_updater).to receive(:update).and_return(
             BundleSafeUpdate::SafeUpdater::Result.new(

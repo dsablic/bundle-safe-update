@@ -26,11 +26,15 @@ module BundleSafeUpdate
       false
     end
 
+    def self.command_runner(out: :out)
+      ->(command, env = {}) { Bundler.with_unbundled_env { system(env, *command, out:) } }
+    end
+
     def initialize(config:, lockfile_path: nil, runner: nil, checker_factory: nil, resolver_cooldown: nil)
       @cooldown_days = config.cooldown_days
       @resolver_cooldown = resolver_cooldown
       @lockfile_path = lockfile_path || self.class.default_lockfile_path
-      @runner = runner || method(:run_command)
+      @runner = runner || self.class.command_runner
       @checker_factory = checker_factory || default_checker_factory(config)
     end
 
@@ -145,10 +149,6 @@ module BundleSafeUpdate
       else
         FileUtils.rm_f(@lockfile_path)
       end
-    end
-
-    def run_command(command, env = {})
-      Bundler.with_unbundled_env { system(env, *command) }
     end
   end
 end

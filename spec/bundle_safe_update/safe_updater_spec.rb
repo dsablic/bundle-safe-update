@@ -131,6 +131,15 @@ RSpec.describe BundleSafeUpdate::SafeUpdater do
     end
   end
 
+  describe '.command_runner' do
+    it 'runs the command outside the bundle with the given stdout target' do
+      allow(described_class).to receive(:system).and_return(true)
+      described_class.command_runner(out: :err).call(%w[bundle install], { 'BUNDLE_FROZEN' => 'true' })
+      expect(described_class).to have_received(:system)
+        .with({ 'BUNDLE_FROZEN' => 'true' }, 'bundle', 'install', out: :err)
+    end
+  end
+
   context 'when bundler applies the cooldown during resolution' do
     let(:resolver_cooldown) { true }
     let(:resolutions) { { %w[rake rubocop] => both_updated, %w[rake] => rake_updated, %w[rubocop] => both_updated } }

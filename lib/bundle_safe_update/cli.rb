@@ -69,13 +69,19 @@ module BundleSafeUpdate
 
     def process_results(results, config, options)
       allowed, blocked = partition_results(results)
-      output_results(results, blocked, config, options)
+      output_human(results, blocked, config) unless options[:json]
       risk_results = run_risk_check(results, config, options)
-      update_result = perform_update(allowed, blocked, risk_results, config) if config.update && results.any?
+      update_result = perform_update(allowed, blocked, risk_results, config, options) if config.update && results.any?
+      outstanding, held_back = split_blocked(blocked, update_result)
       audit_result = run_audit(config, options)
-      return EXIT_ERROR if update_result&.success == false
+      output_json(results, config, outstanding, update_json(update_result, held_back)) if options[:json]
+      determine_exit_code(config, outstanding, risk_results, update_result, audit_result)
+    end
 
-      determine_exit_code(config, [blocked, risk_results, update_result], audit_result)
+    def split_blocked(blocked, update_result)
+      blocked.partition do |result|
+        result.reason != 'too new' || !update_result&.cooled.to_a.include?(result.name)
+      end
     end
 
     def run_risk_check(results, config, options)
@@ -92,24 +98,16 @@ module BundleSafeUpdate
       [results.select(&:allowed), results.reject(&:allowed)]
     end
 
-    def output_results(results, blocked, config, options)
-      options[:json] ? output_json(results, blocked, config) : output_human(results, blocked, config)
-    end
-
-    def determine_exit_code(config, check_results, audit_result)
+    def determine_exit_code(config, blocked, risk_results, update_result, audit_result)
+      return EXIT_ERROR if update_result&.success == false
       return EXIT_SUCCESS if config.warn_only
-      return EXIT_SUCCESS unless violations?(*check_results, audit_result)
+      return EXIT_SUCCESS unless violations?(blocked, risk_results, update_result, audit_result)
 
       EXIT_VIOLATIONS
     end
 
     def violations?(blocked, risk_results, update_result, audit_result)
-      outstanding = blocked.reject { |result| cooled_by_update?(result, update_result) }
-      outstanding.any? || risk_results.any?(&:blocked) || update_blocked?(update_result) || vulnerable?(audit_result)
-    end
-
-    def cooled_by_update?(result, update_result)
-      result.reason == 'too new' && update_result&.cooled.to_a.include?(result.name)
+      blocked.any? || risk_results.any?(&:blocked) || update_blocked?(update_result) || vulnerable?(audit_result)
     end
 
     def update_blocked?(update_result)
@@ -128,19 +126,22 @@ module BundleSafeUpdate
       audit_result
     end
 
-    def perform_update(allowed, blocked, risk_results, config)
-      updater = SafeUpdater.new(config:)
+    def perform_update(allowed, blocked, risk_results, config, options)
+      @update_io = options[:json] ? $stderr : $stdout
+      updater = SafeUpdater.new(config:, runner: SafeUpdater.command_runner(out: options[:json] ? :err : :out))
       risk_blocked_names = risk_results.select(&:blocked).map(&:gem_name)
       updatable = update_candidates(allowed, blocked, updater).reject { |r| risk_blocked_names.include?(r.name) }
       return if updatable.empty?
 
       update_result = run_safe_update(updater, updatable, config)
-      print_not_updated(blocked.map(&:name) + risk_blocked_names, update_result)
+      print_not_updated(blocked, risk_blocked_names, update_result)
       update_result
     end
 
-    def print_not_updated(blocked_names, update_result)
-      print_skipped(blocked_names + update_result.skipped - update_result.updated)
+    def print_not_updated(blocked, risk_blocked_names, update_result)
+      outstanding, held_back = split_blocked(blocked, update_result)
+      print_held_back(held_back.map(&:name))
+      print_skipped(outstanding.map(&:name) + risk_blocked_names + update_result.skipped - update_result.updated)
     end
 
     def update_candidates(allowed, blocked, updater)
