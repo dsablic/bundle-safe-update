@@ -81,7 +81,7 @@ JSON output (`--json`):
 }
 ```
 
-With `--update`, the JSON is written after the update and gains an `update` object. `blocked` then lists only gems the update could not handle, and `held_back` lists gems that Bundler's cooldown resolved to an older version. Progress messages and Bundler's own output go to stderr, so stdout holds only the JSON:
+With `--update`, the JSON is written after the update and gains an `update` object. `blocked` then lists only gems the update could not handle, `held_back` lists gems that Bundler's cooldown resolved to an older version, `exempted_dependencies` lists too-new dependencies allowed because only exempt gems required them, and each entry in `blocked_dependencies` gives the dependency's `name`, `version`, `age_days`, the `reason` it was blocked and the gems it was `needed_by`. Progress messages and Bundler's own output go to stderr, so stdout holds only the JSON:
 
 ```json
 {
@@ -94,6 +94,7 @@ With `--update`, the JSON is written after the update and gains an `update` obje
     "updated": ["rails", "nokogiri"],
     "skipped": [],
     "held_back": ["nokogiri"],
+    "exempted_dependencies": [],
     "blocked_dependencies": []
   }
 }

@@ -482,6 +482,19 @@ RSpec.describe BundleSafeUpdate::CLI do
           end
         end
 
+        it 'gives the reason for each blocked dependency in JSON' do
+          dependency = BundleSafeUpdate::GemChecker::CheckResult.new(
+            name: 'actionpack', version: '8.0.0', age_days: 400, allowed: false, reason: 'risk signal: low downloads'
+          )
+          blocked = BundleSafeUpdate::SafeUpdater::BlockedDependency.new(check_result: dependency, needed_by: ['rails'])
+          result = BundleSafeUpdate::SafeUpdater::Result.new(
+            success: true, updated: [], skipped: ['rails'], blocked_dependencies: [blocked]
+          )
+          allow(safe_updater).to receive(:update).and_return(result)
+          json = JSON.parse(capture_stdout { cli.run(['--update', '--json']) })
+          expect(json.dig('update', 'blocked_dependencies', 0, 'reason')).to eq('risk signal: low downloads')
+        end
+
         it 'does not list a gem that bundler updated as skipped' do
           allow(safe_updater).to receive(:update).and_return(
             BundleSafeUpdate::SafeUpdater::Result.new(

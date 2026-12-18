@@ -22,7 +22,10 @@ module BundleSafeUpdate
 
       def blocked_dependency_json(dependency)
         check = dependency.check_result
-        { name: check.name, version: check.version, age_days: check.age_days, needed_by: dependency.needed_by }
+        {
+          name: check.name, version: check.version, age_days: check.age_days, reason: check.reason,
+          needed_by: dependency.needed_by
+        }
       end
 
       def print_exempted(names)
