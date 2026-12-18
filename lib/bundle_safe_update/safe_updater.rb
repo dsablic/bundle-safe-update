@@ -2,7 +2,6 @@
 
 require 'bundler'
 require 'fileutils'
-require 'open3'
 
 module BundleSafeUpdate
   class SafeUpdater
@@ -19,46 +18,44 @@ module BundleSafeUpdate
       Bundler.with_unbundled_env { Bundler::SharedHelpers.default_lockfile.to_s }
     end
 
-    def self.resolver_cooldown_supported?
-      output, status = Bundler.with_unbundled_env { Open3.capture2e('bundle', 'lock', '--help') }
-      status.success? && output.include?('--cooldown')
-    rescue Errno::ENOENT
-      false
-    end
-
     def self.command_runner(out: :out)
       ->(command, env = {}) { Bundler.with_unbundled_env { system(env, *command, out:) } }
     end
 
-    def initialize(config:, lockfile_path: nil, runner: nil, checker_factory: nil, resolver_cooldown: nil)
+    def initialize(config:, lockfile_path: nil, runner: nil, checker_factory: nil, bundler_cooldown: nil)
       @cooldown_days = config.cooldown_days
-      @resolver_cooldown = resolver_cooldown
+      @bundler_cooldown = bundler_cooldown
       @lockfile_path = lockfile_path || self.class.default_lockfile_path
       @runner = runner || self.class.command_runner
       @checker_factory = checker_factory || default_checker_factory(config)
     end
 
     def resolver_cooldown?
-      @resolver_cooldown = self.class.resolver_cooldown_supported? if @resolver_cooldown.nil?
-      @resolver_cooldown
+      bundler_cooldown.supported
     end
 
     def lock_commands(gem_names, exempt: [])
       return [LOCK_COMMAND + gem_names] unless resolver_cooldown?
 
-      cooled = gem_names - exempt
-      [[gem_names & exempt, 0], [cooled, @cooldown_days]].reject { |names, _days| names.empty? }.map do |names, days|
+      configured = bundler_cooldown.configured_days
+      passes = [[gem_names & exempt, configured || 0], [gem_names - exempt, [@cooldown_days, configured].compact.max]]
+      passes.reject { |names, _days| names.empty? }.map do |names, days|
         LOCK_COMMAND + names + ['--cooldown', days.to_s]
       end
     end
 
-    def update(gem_names, lock_only:, exempt: [])
+    def update(gem_names, lock_only:, exempt: [], optional: [])
       @exempt = exempt
+      @optional = optional
       original = read_lockfile
       keep_original_unless_successful(original) { attempt(original, gem_names, lock_only) }
     end
 
     private
+
+    def bundler_cooldown
+      @bundler_cooldown ||= BundlerCooldown.detect
+    end
 
     def default_checker_factory(config)
       lambda {
@@ -92,13 +89,21 @@ module BundleSafeUpdate
       return remaining if remaining.empty?
 
       resolved = lock(remaining)
-      return nil unless resolved
+      return retry_without(original, remaining, remaining & @optional, blocked) unless resolved
 
       diff, too_new = check_changes(original, resolved)
+      downgraded = diff.downgraded_names & remaining
+      return retry_without(original, remaining, downgraded, blocked) if downgraded.any?
       return remaining if too_new.empty?
 
+      retry_without(original, remaining, exclude(diff, too_new, remaining, blocked), blocked)
+    end
+
+    def retry_without(original, remaining, dropped, blocked)
+      return nil if dropped.empty?
+
       restore(original)
-      resolve(original, remaining - exclude(diff, too_new, remaining, blocked), blocked)
+      resolve(original, remaining - dropped, blocked)
     end
 
     def lock(gem_names)

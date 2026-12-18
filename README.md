@@ -44,7 +44,7 @@ bundle-safe-update rails sidekiq
 |--------|-------------|
 | `--config PATH` | Path to config file |
 | `--cooldown DAYS` | Minimum age in days (overrides config) |
-| `--update` | Update gems that pass the cooldown check |
+| `--update` | Update outdated gems without taking versions younger than the cooldown |
 | `--no-update` | Only check, even if `update: true` is set in a config file |
 | `--warn-only` | Report violations but exit with success |
 | `--no-audit` | Skip vulnerability audit |
@@ -101,29 +101,50 @@ With `--update`, the JSON is written after the update and gains an `update` obje
 
 ### Updating Safe Gems
 
-By default, `bundle-safe-update` only checks gems and reports results. Use `--update` to automatically update gems that pass the cooldown check:
+By default, `bundle-safe-update` only checks gems and reports results. Use `--update` to update outdated gems without taking any version younger than the cooldown:
 
 ```sh
 bundle-safe-update --update
 ```
 
-Example output:
+With Bundler 4.0.20 or later, Bundler applies the cooldown itself while resolving: bundle-safe-update passes `--cooldown` to `bundle lock`, and each gem, along with each of its dependencies, resolves to the newest version that is old enough. A gem whose newest release is too new is updated to an older release and reported as held back:
 
 ```
 OK: rails (7.1.3.2) - satisfies minimum age
 BLOCKED: nokogiri (1.16.4) - published 3 days ago (< 14 required)
 
-1 gem(s) violate minimum release age
+1 gem(s) have a newest version within the cooldown
+
+Updating 2 gem(s): rails, nokogiri
+Running: bundle lock --conservative --update rails nokogiri --cooldown 14
+Then: bundle install
+The following gem versions were skipped by the cooldown setting:
+  * nokogiri 1.16.4 (available in 11 days), resolved 1.16.3 instead
+Bundle updated successfully: rails, nokogiri
+
+Held back by the cooldown: nokogiri
+```
+
+An update never downgrades a gem. If the version already in your lockfile is itself younger than the cooldown, that gem keeps its locked version and the other gems are still updated.
+
+With an older Bundler, gems whose newest version is too new are skipped:
+
+```
+BLOCKED: nokogiri (1.16.4) - published 3 days ago (< 14 required)
+
+1 gem(s) have a newest version within the cooldown
 
 Updating 1 gem(s): rails
-Running: bundle lock --conservative --update rails --cooldown 14
+Running: bundle lock --conservative --update rails
 Then: bundle install
 Bundle updated successfully: rails
 
 Skipped 1 blocked gem(s): nokogiri
 ```
 
-Updating one gem can pull in new versions of its dependencies. Before installing anything, bundle-safe-update resolves the new lockfile and checks the age of every gem whose version changed, not just the outdated ones it listed. If a dependency is too new, the lockfile is restored, the gems whose update needs it are skipped, and the rest are resolved again:
+#### Dependencies
+
+Updating one gem can pull in new versions of its dependencies. Before installing anything, bundle-safe-update resolves the new lockfile and checks the age of every gem whose version or platform build changed, not just the outdated ones it listed. This also catches versions Bundler's cooldown lets through, such as gems from servers that publish no release dates. If a dependency is too new, the lockfile is restored, the gems whose update forced that dependency to change are skipped, and the rest are resolved again:
 
 ```
 BLOCKED: prism (2.3.0) - published 6 days ago (< 14 required), needed to update rubocop, rubocop-ast
@@ -134,28 +155,19 @@ Skipped 2 blocked gem(s): rubocop, rubocop-ast
 
 Only versions allowed by your Gemfile's requirements are considered, so a gem pinned with `~> 3.0` is never reported as blocked because of a 4.x release.
 
-#### With Bundler's cooldown
+#### Exempt gems
 
-Bundler 4.0.20 and later can apply a cooldown itself while resolving. When it can, bundle-safe-update passes `--cooldown` to `bundle lock`, so Bundler resolves each gem, and each of its dependencies, to the newest version that is old enough. A gem whose newest release is too new is then updated to an older release instead of being skipped:
+Gems exempted by `ignore_gems`, `ignore_prefixes`, `trusted_owners` or `trusted_sources` are resolved in a separate pass without bundle-safe-update's cooldown. Exempting a gem does not exempt the dependencies its update brings in: ignoring `rails` alone still checks the new `actionpack` and `activesupport` a rails update needs. To trust a family of gems, list them with `ignore_prefixes` or trust their owners with `trusted_owners`.
 
-```
-BLOCKED: prism (2.3.0) - published 6 days ago (< 14 required)
-
-Updating 2 gem(s): rubocop, prism
-Running: bundle lock --conservative --update rubocop prism --cooldown 14
-Then: bundle install
-The following gem versions were skipped by the cooldown setting:
-  * prism 2.3.0 (available in 2 days), resolved 2.2.0 instead
-Bundle updated successfully: rubocop, prism
-```
-
-Gems exempted by `ignore_gems`, `ignore_prefixes`, `trusted_owners` or `trusted_sources` are resolved in a separate pass with `--cooldown 0`. The age check described above still runs on the result, because Bundler treats versions without a published timestamp as old enough. With an older Bundler, gems whose newest version is too new are skipped.
+#### Bundler and RubyGems cooldown settings
 
 To apply a cooldown to everyday `bundle install`, `bundle add` and `bundle update` as well, set it in Bundler:
 
 ```sh
 bundle config set cooldown 14
 ```
+
+bundle-safe-update never weakens a cooldown configured for Bundler or RubyGems. Checked gems use the longer of the two cooldowns, and exempt gems still use the configured one.
 
 ### Updating Specific Gems
 
@@ -165,7 +177,7 @@ To check and update specific gems, pass their names as arguments:
 bundle-safe-update --update rails sidekiq
 ```
 
-Only the specified gems are checked and updated if they pass the cooldown check. Without `--update`, specific gems are checked but not updated:
+Only the specified gems are checked and updated. Without `--update`, specific gems are checked but not updated:
 
 ```sh
 bundle-safe-update rails sidekiq
@@ -273,7 +285,7 @@ trusted_sources:
 trusted_owners:
   - awscloud  # AWS SDK gems
 
-# Automatically update gems that pass the cooldown check (default: false)
+# Update outdated gems on every run (default: false)
 update: false
 
 # Run vulnerability audit with bundler-audit (default: true)
@@ -327,7 +339,7 @@ curl https://rubygems.org/api/v1/gems/{gem_name}/owners.json
 | Code | Meaning |
 |------|---------|
 | 0 | All checks passed |
-| 1 | Blocked by cooldown, risk signals, or vulnerabilities |
+| 1 | Blocked by cooldown (including dependencies an update needed), risk signals, or vulnerabilities |
 | 2 | Unexpected error, or the update failed |
 
 With `--update`, a gem whose newest version is too new is not counted as blocked once Bundler's cooldown has resolved it to an older version, since the version it resolved to is past the cooldown.

@@ -86,8 +86,12 @@ RSpec.describe BundleSafeUpdate::SafeUpdater do
 
   let(:config) { instance_double(BundleSafeUpdate::Config, max_threads: 4, cooldown_days: 14) }
   let(:resolver_cooldown) { false }
+  let(:configured_cooldown) { nil }
+  let(:bundler_cooldown) do
+    BundleSafeUpdate::BundlerCooldown.new(supported: resolver_cooldown, configured_days: configured_cooldown)
+  end
   let(:updater) do
-    described_class.new(config:, lockfile_path:, runner:, checker_factory: -> { checker }, resolver_cooldown:)
+    described_class.new(config:, lockfile_path:, runner:, checker_factory: -> { checker }, bundler_cooldown:)
   end
 
   before { File.write(lockfile_path, original) }
@@ -159,6 +163,63 @@ RSpec.describe BundleSafeUpdate::SafeUpdater do
                                described_class::LOCK_COMMAND + %w[rubocop --cooldown 0],
                                described_class::LOCK_COMMAND + %w[rake --cooldown 14]
                              ])
+    end
+  end
+
+  context 'when the user configured a stricter cooldown in bundler' do
+    let(:resolver_cooldown) { true }
+    let(:configured_cooldown) { 30 }
+    let(:resolutions) { { %w[rake] => rake_updated, %w[rubocop] => both_updated } }
+
+    it 'keeps the stricter cooldown for every pass, exempt gems included' do
+      updater.update(%w[rake rubocop], lock_only: true, exempt: %w[rubocop])
+      expect(commands).to eq([
+                               described_class::LOCK_COMMAND + %w[rubocop --cooldown 30],
+                               described_class::LOCK_COMMAND + %w[rake --cooldown 30]
+                             ])
+    end
+  end
+
+  context 'when the user configured a weaker cooldown in bundler' do
+    let(:resolver_cooldown) { true }
+    let(:configured_cooldown) { 3 }
+    let(:resolutions) { { %w[rake] => rake_updated, %w[rubocop] => both_updated } }
+
+    it 'uses our cooldown for checked gems and theirs for exempt gems' do
+      updater.update(%w[rake rubocop], lock_only: true, exempt: %w[rubocop])
+      expect(commands).to eq([
+                               described_class::LOCK_COMMAND + %w[rubocop --cooldown 3],
+                               described_class::LOCK_COMMAND + %w[rake --cooldown 14]
+                             ])
+    end
+  end
+
+  context 'when resolution fails only because of an optional gem' do
+    let(:resolutions) { { %w[rake] => rake_updated } }
+
+    it 'retries without the optional gems and updates the rest' do
+      result = updater.update(%w[rake rubocop], lock_only: true, optional: %w[rubocop])
+      expect(result.to_h.slice(:success, :updated, :skipped))
+        .to eq(success: true, updated: %w[rake], skipped: %w[rubocop])
+      expect(File.read(lockfile_path)).to eq(rake_updated)
+    end
+  end
+
+  context 'when resolution would downgrade a requested gem' do
+    let(:rubocop_downgraded) do
+      lockfile(<<~SPECS)
+        prism (1.6.0)
+        rake (13.4.2)
+        rubocop (1.80.0)
+          prism (>= 1.4)
+      SPECS
+    end
+    let(:resolutions) { { %w[rake rubocop] => rubocop_downgraded, %w[rake] => rake_updated } }
+
+    it 'keeps the locked version and updates the rest' do
+      result = updater.update(%w[rake rubocop], lock_only: true)
+      expect(result.to_h.slice(:updated, :skipped)).to eq(updated: %w[rake], skipped: %w[rubocop])
+      expect(File.read(lockfile_path)).to eq(rake_updated)
     end
   end
 

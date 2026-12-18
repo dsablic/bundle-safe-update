@@ -6,6 +6,7 @@ require 'json'
 require_relative 'cli/options'
 require_relative 'cli/output'
 require_relative 'cli/update_output'
+require_relative 'cli/updating'
 
 module BundleSafeUpdate
   class CLI
@@ -13,12 +14,11 @@ module BundleSafeUpdate
     include Options
     include Output
     include UpdateOutput
+    include Updating
 
     EXIT_SUCCESS = 0
     EXIT_VIOLATIONS = 1
     EXIT_ERROR = 2
-
-    AGE_CHECKED_REASONS = ['satisfies minimum age', 'too new'].freeze
 
     def self.run(args)
       new.run(args)
@@ -32,7 +32,7 @@ module BundleSafeUpdate
       results = check_gems(config, options[:verbose], gems)
       process_results(results, config, options)
     rescue StandardError => e
-      handle_error(e, options[:verbose])
+      handle_error(e, options || {})
       EXIT_ERROR
     end
 
@@ -69,18 +69,24 @@ module BundleSafeUpdate
 
     def process_results(results, config, options)
       allowed, blocked = partition_results(results)
-      output_human(results, blocked, config) unless options[:json]
+      report_checks(results, blocked, config, options)
       risk_results = run_risk_check(results, config, options)
       update_result = perform_update(allowed, blocked, risk_results, config, options) if config.update && results.any?
       outstanding, held_back = split_blocked(blocked, update_result)
       audit_result = run_audit(config, options)
-      output_json(results, config, outstanding, update_json(update_result, held_back)) if options[:json]
+      report_update(results, config, options, outstanding, update_json(update_result, held_back))
       determine_exit_code(config, outstanding, risk_results, update_result, audit_result)
     end
 
-    def split_blocked(blocked, update_result)
-      blocked.partition do |result|
-        result.reason != 'too new' || !update_result&.cooled.to_a.include?(result.name)
+    def report_update(results, config, options, outstanding, update)
+      output_json(results, config, outstanding, update) if options[:json] && config.update
+    end
+
+    def report_checks(results, blocked, config, options)
+      if !options[:json]
+        output_human(results, blocked, config)
+      elsif !config.update
+        output_json(results, config, blocked)
       end
     end
 
@@ -126,42 +132,10 @@ module BundleSafeUpdate
       audit_result
     end
 
-    def perform_update(allowed, blocked, risk_results, config, options)
-      @update_io = options[:json] ? $stderr : $stdout
-      updater = SafeUpdater.new(config:, runner: SafeUpdater.command_runner(out: options[:json] ? :err : :out))
-      risk_blocked_names = risk_results.select(&:blocked).map(&:gem_name)
-      updatable = update_candidates(allowed, blocked, updater).reject { |r| risk_blocked_names.include?(r.name) }
-      return if updatable.empty?
-
-      update_result = run_safe_update(updater, updatable, config)
-      print_not_updated(blocked, risk_blocked_names, update_result)
-      update_result
-    end
-
-    def print_not_updated(blocked, risk_blocked_names, update_result)
-      outstanding, held_back = split_blocked(blocked, update_result)
-      print_held_back(held_back.map(&:name))
-      print_skipped(outstanding.map(&:name) + risk_blocked_names + update_result.skipped - update_result.updated)
-    end
-
-    def update_candidates(allowed, blocked, updater)
-      return allowed unless updater.resolver_cooldown?
-
-      allowed + blocked.select { |result| result.reason == 'too new' }
-    end
-
-    def run_safe_update(updater, updatable, config)
-      gem_names = updatable.map(&:name)
-      exempt = updatable.reject { |result| AGE_CHECKED_REASONS.include?(result.reason) }.map(&:name)
-      print_update_start(gem_names, updater.lock_commands(gem_names, exempt:), lock_only: config.lock_only)
-      result = updater.update(gem_names, lock_only: config.lock_only, exempt:)
-      print_update_result(result, config)
-      result
-    end
-
-    def handle_error(error, verbose)
+    def handle_error(error, options)
       warn(red("Error: #{error.message}"))
-      warn(error.backtrace.join("\n")) if verbose
+      warn(error.backtrace.join("\n")) if options[:verbose]
+      puts(JSON.pretty_generate(ok: false, error: error.message)) if options[:json] && !@json_written
     end
   end
 end

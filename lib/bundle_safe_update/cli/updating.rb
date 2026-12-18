@@ -1,0 +1,49 @@
+# frozen_string_literal: true
+
+module BundleSafeUpdate
+  class CLI
+    module Updating
+      AGE_CHECKED_REASONS = ['satisfies minimum age', 'too new'].freeze
+
+      def split_blocked(blocked, update_result)
+        blocked.partition do |result|
+          result.reason != 'too new' || !update_result&.cooled.to_a.include?(result.name)
+        end
+      end
+
+      def perform_update(allowed, blocked, risk_results, config, options)
+        @update_io = options[:json] ? $stderr : $stdout
+        updater = SafeUpdater.new(config:, runner: SafeUpdater.command_runner(out: options[:json] ? :err : :out))
+        risk_blocked_names = risk_results.select(&:blocked).map(&:gem_name)
+        updatable = update_candidates(allowed, blocked, updater).reject { |r| risk_blocked_names.include?(r.name) }
+        return if updatable.empty?
+
+        update_result = run_safe_update(updater, updatable, config)
+        print_not_updated(blocked, risk_blocked_names, update_result)
+        update_result
+      end
+
+      def print_not_updated(blocked, risk_blocked_names, update_result)
+        outstanding, held_back = split_blocked(blocked, update_result)
+        print_held_back(held_back.map(&:name))
+        print_skipped(outstanding.map(&:name) + risk_blocked_names + update_result.skipped - update_result.updated)
+      end
+
+      def update_candidates(allowed, blocked, updater)
+        return allowed unless updater.resolver_cooldown?
+
+        allowed + blocked.select { |result| result.reason == 'too new' }
+      end
+
+      def run_safe_update(updater, updatable, config)
+        gem_names = updatable.map(&:name)
+        exempt = updatable.reject { |result| AGE_CHECKED_REASONS.include?(result.reason) }.map(&:name)
+        optional = updatable.select { |result| result.reason == 'too new' }.map(&:name)
+        print_update_start(gem_names, updater.lock_commands(gem_names, exempt:), lock_only: config.lock_only)
+        result = updater.update(gem_names, lock_only: config.lock_only, exempt:, optional:)
+        print_update_result(result, config)
+        result
+      end
+    end
+  end
+end

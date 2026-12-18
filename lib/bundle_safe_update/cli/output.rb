@@ -28,11 +28,12 @@ module BundleSafeUpdate
 
       def output_json(results, config, blocked, update = nil)
         puts(JSON.pretty_generate(build_json_output(results, config, blocked, update)))
+        @json_written = true
       end
 
       def build_json_output(results, config, blocked, update)
         {
-          ok: blocked.empty? && update.to_h.fetch(:blocked_dependencies, []).empty?,
+          ok: blocked.empty? && update.to_h.fetch(:blocked_dependencies, []).empty? && update.to_h[:success] != false,
           cooldown_days: config.cooldown_days,
           checked: results.length,
           blocked: blocked.map { |r| { name: r.name, version: r.version, age_days: r.age_days } },

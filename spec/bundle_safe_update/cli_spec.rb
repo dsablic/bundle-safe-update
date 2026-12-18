@@ -140,6 +140,12 @@ RSpec.describe BundleSafeUpdate::CLI do
           expect(json['blocked'].first['name']).to eq('nokogiri')
           expect(json['blocked'].first['age_days']).to eq(3)
         end
+
+        it 'still writes the JSON report when a later check raises' do
+          allow(risk_checker).to receive(:check_all).and_raise(StandardError, 'network down')
+          output = capture_stdout { cli.run(['--json']) }
+          expect(JSON.parse(output)['blocked'].length).to eq(1)
+        end
       end
     end
 
@@ -242,7 +248,7 @@ RSpec.describe BundleSafeUpdate::CLI do
 
         it 'updates allowed gems' do
           cli.run(['--update'])
-          expect(safe_updater).to have_received(:update).with(['rails'], lock_only: false, exempt: [])
+          expect(safe_updater).to have_received(:update).with(['rails'], lock_only: false, exempt: [], optional: [])
         end
 
         it 'outputs success message when update succeeds' do
@@ -268,6 +274,20 @@ RSpec.describe BundleSafeUpdate::CLI do
 
           it 'returns error exit code even with --warn-only' do
             expect(cli.run(['--update', '--warn-only'])).to eq(2)
+          end
+
+          it 'reports ok: false in JSON' do
+            json = JSON.parse(capture_stdout { cli.run(['--update', '--json']) })
+            expect([json['ok'], json['update']['success']]).to eq([false, false])
+          end
+        end
+
+        context 'when the update raises in JSON mode' do
+          before { allow(safe_updater).to receive(:update).and_raise(StandardError, 'rubygems.org returned 429') }
+
+          it 'writes a JSON error report to stdout' do
+            json = JSON.parse(capture_stdout { cli.run(['--update', '--json']) })
+            expect(json).to eq('ok' => false, 'error' => 'rubygems.org returned 429')
           end
         end
 
@@ -310,7 +330,7 @@ RSpec.describe BundleSafeUpdate::CLI do
 
         it 'updates only allowed gems' do
           cli.run(['--update'])
-          expect(safe_updater).to have_received(:update).with(['rails'], lock_only: false, exempt: [])
+          expect(safe_updater).to have_received(:update).with(['rails'], lock_only: false, exempt: [], optional: [])
         end
 
         it 'outputs skipped gems message' do
@@ -357,7 +377,7 @@ RSpec.describe BundleSafeUpdate::CLI do
         it 'also updates gems whose newest version is too new, letting bundler pick an older one' do
           cli.run(['--update'])
           expect(safe_updater).to have_received(:update)
-            .with(%w[rails pg nokogiri], lock_only: false, exempt: ['pg'])
+            .with(%w[rails pg nokogiri], lock_only: false, exempt: ['pg'], optional: ['nokogiri'])
         end
 
         it 'does not count a too-new gem that bundler resolved under the cooldown as a violation' do
@@ -461,7 +481,7 @@ RSpec.describe BundleSafeUpdate::CLI do
 
         it 'updates the lock file only' do
           cli.run(['--update', '--lock-only'])
-          expect(safe_updater).to have_received(:update).with(['rails'], lock_only: true, exempt: [])
+          expect(safe_updater).to have_received(:update).with(['rails'], lock_only: true, exempt: [], optional: [])
         end
 
         it 'outputs lock-only message' do
