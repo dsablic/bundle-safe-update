@@ -106,6 +106,16 @@ RSpec.describe BundleSafeUpdate::LockfileDiff do
     end
   end
 
+  describe '#forced_by_candidates' do
+    it 'lists only candidates on the chain of forced upgrades' do
+      expect(diff.forced_by_candidates(['prism'], %w[rubocop rake rdoc])).to eq(['rubocop'])
+    end
+
+    it 'does not fall back to candidates that merely depend on the gem' do
+      expect(diff.forced_by_candidates(['rbs'], %w[rubocop rake])).to be_empty
+    end
+  end
+
   describe '#responsible_for' do
     it 'blames candidates that depend on the gem transitively' do
       expect(diff.responsible_for(['prism'], %w[rubocop rake rdoc])).to eq(['rubocop'])

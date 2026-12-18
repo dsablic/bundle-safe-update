@@ -14,7 +14,8 @@ module BundleSafeUpdate
           success: result.success,
           updated: result.updated,
           skipped: result.skipped,
-          held_back: held_back.map(&:name),
+          held_back: held_back.map(&:name) - result.exempted.to_a,
+          exempted_dependencies: result.exempted.to_a,
           blocked_dependencies: result.blocked_dependencies.map { |dependency| blocked_dependency_json(dependency) }
         }
       end
@@ -22,6 +23,13 @@ module BundleSafeUpdate
       def blocked_dependency_json(dependency)
         check = dependency.check_result
         { name: check.name, version: check.version, age_days: check.age_days, needed_by: dependency.needed_by }
+      end
+
+      def print_exempted(names)
+        return if names.empty?
+
+        update_io.puts
+        update_io.puts(green("Allowed as dependencies of exempt gems: #{names.join(', ')}"))
       end
 
       def print_held_back(names)

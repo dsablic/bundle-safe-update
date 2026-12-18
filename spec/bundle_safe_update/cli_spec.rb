@@ -465,6 +465,23 @@ RSpec.describe BundleSafeUpdate::CLI do
           end
         end
 
+        context 'when the update accepted a too-new gem as a dependency of exempt gems' do
+          before do
+            allow(safe_updater).to receive(:update).and_return(
+              BundleSafeUpdate::SafeUpdater::Result.new(
+                success: true, updated: %w[rails pg], skipped: [], blocked_dependencies: [],
+                cooled: %w[rails], exempted: %w[nokogiri]
+              )
+            )
+          end
+
+          it 'reports it as allowed, not skipped or held back, and exits successfully' do
+            output = capture_stdout { expect(cli.run(['--update'])).to eq(0) }
+            expect(output).to match(/Allowed as dependencies of exempt gems: nokogiri/)
+            expect(output).not_to match(/Skipped|Held back/)
+          end
+        end
+
         it 'does not list a gem that bundler updated as skipped' do
           allow(safe_updater).to receive(:update).and_return(
             BundleSafeUpdate::SafeUpdater::Result.new(

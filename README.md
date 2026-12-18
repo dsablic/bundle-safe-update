@@ -157,7 +157,12 @@ Only versions allowed by your Gemfile's requirements are considered, so a gem pi
 
 #### Exempt gems
 
-Gems exempted by `ignore_gems`, `ignore_prefixes`, `trusted_owners` or `trusted_sources` are resolved in a separate pass without bundle-safe-update's cooldown. Exempting a gem does not exempt the dependencies its update brings in: ignoring `rails` alone still checks the new `actionpack` and `activesupport` a rails update needs. To trust a family of gems, list them with `ignore_prefixes` or trust their owners with `trusted_owners`.
+Gems exempted by `ignore_gems`, `ignore_prefixes`, `trusted_owners` or `trusted_sources` are resolved in a separate pass without bundle-safe-update's cooldown. A too-new dependency is exempt too when every gem whose update forced it to change is exempt: ignoring `rails` lets through the new `actionpack` and `activesupport` that a rails update requires. A dependency that a checked gem's update also requires is still blocked.
+
+```
+Bundle updated successfully: rails
+Allowed as dependencies of exempt gems: actionpack, activesupport
+```
 
 #### Bundler and RubyGems cooldown settings
 

@@ -34,10 +34,14 @@ module BundleSafeUpdate
     end
 
     def responsible_for(gem_names, candidates)
-      traced = candidates & traced_causes(gem_names)
+      traced = forced_by_candidates(gem_names, candidates)
       return traced if traced.any?
 
       reachable_candidates(gem_names, candidates)
+    end
+
+    def forced_by_candidates(gem_names, candidates)
+      candidates & traced_causes(gem_names)
     end
 
     private

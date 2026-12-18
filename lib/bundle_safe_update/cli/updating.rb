@@ -6,9 +6,8 @@ module BundleSafeUpdate
       AGE_CHECKED_REASONS = ['satisfies minimum age', 'too new'].freeze
 
       def split_blocked(blocked, update_result)
-        blocked.partition do |result|
-          result.reason != 'too new' || !update_result&.cooled.to_a.include?(result.name)
-        end
+        handled = update_result&.cooled.to_a + update_result&.exempted.to_a
+        blocked.partition { |result| result.reason != 'too new' || !handled.include?(result.name) }
       end
 
       def build_updater(config, options)
@@ -33,8 +32,9 @@ module BundleSafeUpdate
       end
 
       def print_not_updated(blocked, risk_blocked_names, update_result)
-        outstanding, held_back = split_blocked(blocked, update_result)
-        print_held_back(held_back.map(&:name))
+        outstanding, handled = split_blocked(blocked, update_result)
+        print_held_back(handled.map(&:name) - update_result.exempted.to_a)
+        print_exempted(update_result.exempted.to_a)
         print_skipped(outstanding.map(&:name) + risk_blocked_names + update_result.skipped - update_result.updated)
       end
 

@@ -5,7 +5,7 @@ require 'fileutils'
 
 module BundleSafeUpdate
   class SafeUpdater
-    Result = Struct.new(:success, :updated, :skipped, :blocked_dependencies, :cooled, keyword_init: true)
+    Result = Struct.new(:success, :updated, :skipped, :blocked_dependencies, :cooled, :exempted, keyword_init: true)
     BlockedDependency = Struct.new(:check_result, :needed_by, keyword_init: true)
 
     class LockfileMissing < StandardError; end
@@ -47,6 +47,7 @@ module BundleSafeUpdate
     def update(gem_names, lock_only:, exempt: [], optional: [])
       @exempt = exempt
       @optional = optional
+      @exempted = []
       original = read_lockfile
       keep_original_unless_successful(original) { attempt(original, gem_names, lock_only) }
     end
@@ -76,7 +77,8 @@ module BundleSafeUpdate
 
       changed = LockfileDiff.new(original, read_lockfile).changed_names
       Result.new(success: true, updated: remaining & changed, skipped: gem_names - remaining,
-                 blocked_dependencies: blocked.values, cooled: cooled(remaining))
+                 blocked_dependencies: blocked.values, cooled: cooled(remaining),
+                 exempted: remaining.empty? ? [] : @exempted)
     end
 
     def resolve(original, remaining, blocked)
@@ -85,7 +87,7 @@ module BundleSafeUpdate
       resolved = lock(remaining)
       return retry_without(original, remaining, remaining & @optional, blocked) unless resolved
 
-      diff, too_new = check_changes(original, resolved)
+      diff, too_new = check_changes(original, resolved, remaining)
       downgraded = diff.downgraded_names & remaining
       return retry_without(original, remaining, downgraded, blocked) if downgraded.any?
       return remaining if too_new.empty?
@@ -110,10 +112,21 @@ module BundleSafeUpdate
       @runner.call(INSTALL_COMMAND, INSTALL_ENV)
     end
 
-    def check_changes(original, resolved)
+    def check_changes(original, resolved, remaining)
       diff = LockfileDiff.new(original, resolved)
-      too_new = @checker_factory.call(@lockfile_path).check_all(diff.changed_gems).reject(&:allowed).uniq(&:name)
+      blocked = @checker_factory.call(@lockfile_path).check_all(diff.changed_gems).reject(&:allowed).uniq(&:name)
+      exempted, too_new = blocked.partition { |result| exempt_upgrade?(diff, result, remaining) }
+      @exempted = exempted.map(&:name)
       [diff, too_new]
+    end
+
+    def exempt_upgrade?(diff, result, remaining)
+      result.reason == 'too new' && forced_only_by_exempt_gems?(diff, result.name, remaining)
+    end
+
+    def forced_only_by_exempt_gems?(diff, name, remaining)
+      forced_by = diff.forced_by_candidates([name], remaining)
+      forced_by.any? && (forced_by - @exempt).empty?
     end
 
     def exclude(diff, too_new, remaining, blocked)
@@ -135,7 +148,8 @@ module BundleSafeUpdate
     end
 
     def failure(blocked)
-      Result.new(success: false, updated: [], skipped: [], blocked_dependencies: blocked.values, cooled: [])
+      Result.new(success: false, updated: [], skipped: [], blocked_dependencies: blocked.values,
+                 cooled: [], exempted: [])
     end
 
     def read_lockfile

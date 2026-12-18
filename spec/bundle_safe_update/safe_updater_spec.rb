@@ -244,6 +244,36 @@ RSpec.describe BundleSafeUpdate::SafeUpdater do
     end
   end
 
+  context 'when a too-new dependency was forced only by exempt gems' do
+    let(:too_new) { %w[prism] }
+
+    it 'treats the dependency as exempt, updates, and reports it' do
+      result = updater.update(%w[rake rubocop], lock_only: true, exempt: %w[rubocop])
+      expect(result.to_h.slice(:updated, :skipped, :blocked_dependencies, :exempted))
+        .to eq(updated: %w[rake rubocop], skipped: [], blocked_dependencies: [], exempted: %w[prism])
+      expect(File.read(lockfile_path)).to eq(both_updated)
+    end
+  end
+
+  context 'when a too-new dependency was forced by an exempt and a checked gem' do
+    let(:too_new) { %w[prism] }
+    let(:both_need_prism) do
+      lockfile(<<~SPECS)
+        prism (2.3.0)
+        rake (13.4.2)
+          prism (>= 2.0)
+        rubocop (1.93.0)
+          prism (>= 1.7)
+      SPECS
+    end
+    let(:resolutions) { { %w[rake rubocop] => both_need_prism, %w[rubocop] => both_updated } }
+
+    it 'still blocks the checked gem' do
+      result = updater.update(%w[rake rubocop], lock_only: true, exempt: %w[rubocop])
+      expect(result.skipped).to include('rake')
+    end
+  end
+
   context 'when nothing can be updated safely' do
     let(:too_new) { %w[prism rake] }
 
